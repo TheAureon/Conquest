@@ -244,7 +244,7 @@ class Game {
       ps[u.owner]._power += (u.def.cost.c + u.def.cost.x * 1.5) * (0.4 + 0.6 * u.hp / u.maxHp);
     }
     for (const p of ps) {
-      if (!p.alive) { p.incomeC = p.incomeX = 0; continue; }
+      if (!p.alive) { p.incomeC = p.incomeX = 0; p.cities = 0; p.power = 0; continue; }
       p.incomeC = (p._c + this.dip.treatyCount(p.id) * 0.6) * p.incomeMult;
       p.incomeX = p._x * p.incomeMult;
       p.popCap = Math.min(200, p._pop + (p.techs.has('logistics') ? 10 : 0));

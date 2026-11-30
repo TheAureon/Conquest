@@ -131,7 +131,7 @@ input[type=range] { accent-color: var(--accent); }
 #minimap-wrap { width: 228px; height: 228px; padding: 3px; background: var(--panel); border: 1px solid var(--line-2); border-radius: 8px; align-self: flex-end; }
 #minimap { width: 220px; height: 220px; display: block; border-radius: 5px; cursor: crosshair; }
 #selection { flex: 1; align-self: flex-end; height: 150px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; overflow: hidden; max-width: 640px; margin-left: auto; }
-#card { width: 316px; align-self: flex-end; display: grid; grid-template-columns: repeat(5, 58px); grid-auto-rows: 58px; gap: 4px; padding: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+#card { width: auto; align-self: flex-end; display: grid; grid-template-columns: repeat(5, 58px); grid-auto-rows: 58px; gap: 4px; padding: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
 .cbtn { position: relative; border: 1px solid var(--line-2); border-radius: 6px; background: linear-gradient(180deg, #1a2738, #111b28); cursor: pointer; padding: 0; overflow: hidden; color: var(--text); }
 .cbtn:hover { border-color: var(--accent); background: linear-gradient(180deg, #223450, #15233a); }
 .cbtn img { width: 44px; height: 44px; display: block; margin: 3px auto 0; pointer-events: none; }
