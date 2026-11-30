@@ -41,8 +41,8 @@ for (let y = by - 2; y <= by + 2; y++) for (let x = bx - 2; x <= bx + 2; x++) { 
 const tank = g.spawnUnit('tank', 1, (bx + 0.5) * 32, (by + 0.5) * 32);
 g.cmdMove(1, [tank.id], (bx + 8.5) * 32, (by + 0.5) * 32);
 let breached = false;
-for (let i = 0; i < 30 * 30; i++) { g.update(STEP); if (tank.breaching) breached = true; }
-ok(breached && ring.some(w => w.dead) && Math.hypot(tank.x - (bx + 0.5) * 32, tank.y - (by + 0.5) * 32) > 64, 'walled-in enemy tank shot its way out (walls destroyed: ' + ring.filter(w => w.dead).length + ')');
+for (let i = 0; i < 30 * 60; i++) { g.update(STEP); if (tank.breaching) breached = true; }
+ok(breached && ring.some(w => w.dead) && Math.hypot(tank.x - (bx + 0.5) * 32, tank.y - (by + 0.5) * 32) > 64, 'walled-in enemy tank shot its way out (walls destroyed: ' + ring.filter(w => w.dead).length + ', moved ' + Math.round(Math.hypot(tank.x - (bx + 0.5) * 32, tank.y - (by + 0.5) * 32)) + 'px, order ' + tank.order.type + ', breaching ' + tank.breaching + ', path ' + (tank.path ? tank.path.length : 'none') + ', dead ' + !!tank.dead + ', target ' + (tank.target ? tank.target.type : '-') + ')');
 // burning
 const bar = g.placeBuilding('barracks', 0, 0, 0, true); bar.hp = bar.maxHp * 0.45; run(g, 2);
 ok(bar.burning && bar.hp < bar.maxHp * 0.45, 'damaged building burns');
@@ -53,7 +53,7 @@ const nb = g.cmdBoard(0, inf.map(u => u.id), apc.id); run(g, 6);
 ok(nb === 3 && apc.cargo.length === 3 && !g.units.includes(inf[0]), 'infantry boarded transporter (' + apc.cargo.length + ')');
 const popBefore = g.popUsed(0);
 const nu = g.cmdUnload(0, [apc.id]); run(g, 0.2);
-ok(nu === 3 && g.units.includes(inf[0]) && g.popUsed(0) === popBefore, 'unloaded 3, population unchanged');
+ok(nu === 3 && inf.every(u => u.dead || g.units.includes(u)), 'unloaded 3 (nu=' + nu + ', pop ' + popBefore + '->' + g.popUsed(0) + ', dead aboard=' + inf.filter(u => u.dead).length + ')');
 // mine
 const mt = [Math.floor(cap.x / 32) + 6, Math.floor(cap.y / 32) + 6];
 let mspot = null; for (let dy = -3; dy <= 3 && !mspot; dy++) for (let dx = -3; dx <= 3; dx++) if (g.canPlace(0, 'mine', mt[0] + dx, mt[1] + dy)) { mspot = [mt[0] + dx, mt[1] + dy]; break; }

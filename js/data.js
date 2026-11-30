@@ -241,11 +241,11 @@ const BUILDINGS = {
     size: 1, buildTime: 20, sight: 5, onDeposit: 'sea', onWater: true, incX: 1.0,
   },
   wall: {
-    name: 'Wall', desc: 'Blocks all movement. Drag to build a line. Enemies must destroy it to pass.', cost: { c: 15, x: 0 }, hp: 800,
+    name: 'Wall', desc: 'Blocks all movement. Drag to build a line. Enemies must destroy it to pass.', cost: { c: 15, x: 0 }, hp: 600,
     size: 1, buildTime: 3, sight: 2, wall: true, line: true,
   },
   gate: {
-    name: 'Gate', desc: 'Part of a wall that lets you and your allies through, but blocks enemies.', cost: { c: 40, x: 0 }, hp: 1000,
+    name: 'Gate', desc: 'Part of a wall that lets you and your allies through, but blocks enemies.', cost: { c: 40, x: 0 }, hp: 800,
     size: 1, buildTime: 6, sight: 3, wall: true, gate: true,
   },
   cannonturret: {
