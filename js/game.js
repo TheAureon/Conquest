@@ -230,6 +230,7 @@ class Game {
         const lv = CITY.levels[b.level];
         p._c += lv.income * (p.techs.has('urban') ? 1.1 : 1) + (b.capital ? CITY.capitalIncome : 0);
         p._pop += lv.pop + (b.capital ? CITY.capitalPop : 0);
+        p._x += CITY.xenPerLevel * b.level;
         p._cities++;
         p._power += 150 + b.level * 120;
       } else if (b.built) {

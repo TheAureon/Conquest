@@ -114,7 +114,7 @@ const BUILDINGS = {
   },
   extractor: {
     name: 'Xenite Extractor', desc: 'Built on a Xenite deposit inside your territory. Produces Xenite.',
-    cost: { c: 100, x: 0 }, hp: 500, size: 1, buildTime: 15, sight: 4, onDeposit: true, xen: 1.0,
+    cost: { c: 100, x: 0 }, hp: 500, size: 1, buildTime: 15, sight: 4, onDeposit: true, xen: 0.7,
   },
   lab: {
     name: 'Research Lab', desc: 'Researches new technologies.', cost: { c: 200, x: 40 }, hp: 800, size: 2,
@@ -151,7 +151,7 @@ const CITY = {
     { hp: 2400, income: 6.5, pop: 18, radius: 6, cost: { c: 700, x: 150 }, time: 30, tech: 'urban' },
     { hp: 3000, income: 8.0, pop: 22, radius: 7, cost: { c: 1100, x: 300 }, time: 35, tech: 'urban' },
   ],
-  capitalIncome: 2, capitalPop: 6, villageHp: 400, maxLevel: 5,
+  capitalIncome: 2, capitalPop: 6, xenPerLevel: 0.12, villageHp: 400, maxLevel: 5,
   weapon: { type: 'bullet', proj: 'bullet', dmg: 6, range: 6, cd: 0.6, ground: true, air: true },
 };
 
