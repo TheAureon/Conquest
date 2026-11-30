@@ -7,6 +7,7 @@ const App = {
   init() {
     this.renderer = new Renderer(document.getElementById('game'), document.getElementById('minimap'), document.getElementById('overlay'));
     this.renderer.shadows = UI.settings.shadows !== false;
+    Sprites.iconProvider = (t, c, sz) => this.renderer.icon(t, c, sz);
     this.input = new Input(this);
     UI.init(this);
     window.addEventListener('resize', () => { this.renderer.resize(); this.renderer.clampCam(); });

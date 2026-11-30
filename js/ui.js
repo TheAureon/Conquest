@@ -62,7 +62,12 @@ const UI = (() => {
     engineer: 'Engineer', rifleman: 'Rifleman', rocket: 'Rockets', exo: 'Exo Trooper', buggy: 'Buggy', tank: 'Tank', artillery: 'Artillery',
     hovertank: 'Hover Tank', titan: 'Titan', drone: 'Drone', gunship: 'Gunship', barracks: 'Barracks', factory: 'Factory', hangar: 'Hangar',
     lab: 'Lab', extractor: 'Extractor', depot: 'Depot', turret: 'Turret', plasmatower: 'Spire', radar: 'Radar',
+    scout: 'Scout', gunner: 'Gunner', sniper: 'Sniper', medic: 'Medic', lighttank: 'Light Tank', transporter: 'Transporter',
+    missiletruck: 'Missiles', chopper: 'Heli', builderboat: 'Builder Boat', speedboat: 'Speedboat', barge: 'Barge',
+    destroyer: 'Destroyer', submarine: 'Submarine', harbor: 'Harbor', hospital: 'Hospital', farm: 'Farm', goldmine: 'Gold Mine',
+    oilrig: 'Oil Rig', wall: 'Wall', gate: 'Gate', cannonturret: 'Cannon', samsite: 'Missile Def.', mine: 'Mine', navalmine: 'Naval Mine', city: 'City',
   };
+  let buildPage = 0;
   const ARMOR_FRIENDLY = { inf: 'Infantry', light: 'Light vehicles', heavy: 'Tanks', air: 'Aircraft', bld: 'Buildings' };
 
   function strengths(w) {
@@ -215,7 +220,7 @@ const UI = (() => {
   }
 
   function buildSetup() {
-    const MODE_ICON = { conquest: 'flag', territory: 'land', fog: 'eye' };
+    const MODE_ICON = { conquest: 'flag', territory: 'land', fog: 'eye', domination: 'target' };
     const mc = $('#mode-cards');
     mc.innerHTML = Object.entries(MODES).map(([k, m]) => `<div class="card mode-card" data-mode="${k}"><div class="card-ic">${ic(MODE_ICON[k])}</div><b>${m.name}</b><small>${m.desc}</small></div>`).join('');
     mc.addEventListener('click', (e) => { const c = e.target.closest('[data-mode]'); if (c) { setup.mode = c.dataset.mode; renderSetup(); } });
@@ -397,7 +402,7 @@ const UI = (() => {
     const terr = g.mode === 'territory';
     const goal = (g.cfg.territoryGoal || 50) / 100;
     const REL_IC = { war: 'war', peace: 'peace', alliance: 'alliance', neutral: 'neutral', self: 'star' };
-    const objective = g.mode === 'territory' ? `Hold ${Math.round(goal * 100)}% of the land for 60s` : g.mode === 'fog' ? 'Capture every rival city — under fog' : 'Capture every rival city';
+    const objective = g.mode === 'territory' ? `Hold ${Math.round(goal * 100)}% of the land for 60s` : g.mode === 'domination' ? 'Destroy every rival Core (capital)' : g.mode === 'fog' ? 'Capture every rival city — under fog' : 'Capture every rival city';
     let html = `<div class="sb-head"><span>${ic('flag')} Nations</span><span class="sb-obj">${objective}</span>${ic('chevron', 'chev')}</div>`;
     if (!settings.sbCollapsed) {
       html += '<div class="sb-rows">';
@@ -445,6 +450,7 @@ const UI = (() => {
     const army = g.units.filter((u) => !u.dead && u.owner === me && u.def.weapon).length;
     const goal = g.mode === 'territory'
       ? { title: `Control ${g.cfg.territoryGoal || 50}% of the land`, how: 'Capture and grow cities to spread your borders. Hold the goal for 60 seconds — allies count too.' }
+      : g.mode === 'domination' ? { title: 'Destroy the rival Cores', how: 'Each capital is a Core with heavy armor. Declare war (F3) and pound an enemy capital to zero — that nation falls.' }
       : { title: 'Conquer your rivals', how: 'Declare war (F3), bombard an enemy city below 25% HP, then walk infantry in to capture it.' };
     return [
       { title: 'Build a Barracks', how: `Select an <b>Engineer</b>, press <kbd>Q</kbd>, then click inside your borders.`, done: own('barracks') },
@@ -576,10 +582,14 @@ const UI = (() => {
     else if (owner === me) {
       who = 'Yours';
       if (e.isCity) hint = `Level ${e.level} — select it to train Engineers or grow it.`;
+      else if (e.def.mine) hint = 'Hidden from enemies.';
+      else if (e.cargo) hint = `Carrying ${e.cargo.length}. Right-click it with ${e.def.cargo.carries === 'inf' ? 'infantry' : 'ground units'} to board.`;
+      else if (e.burning) hint = 'On fire! Repair it with an Engineer to put it out.';
       else if (e.kind === 'building' && !e.built) hint = 'Under construction — needs an Engineer.';
     } else {
       who = `<span style="color:${p.color}">${esc(p.name)}</span> · ${rel === 'war' ? '<b class="bad">At war</b>' : REL_LABEL[rel]}`;
-      if (rel === 'war') hint = e.isCity ? (e.hp <= e.maxHp * 0.25 ? 'Weakened! Walk infantry in to capture it.' : 'Bombard below 25% HP, then capture with infantry.') : 'Right-click with units to attack.';
+      if (rel === 'war' && e.isCity && e.capital && g.mode === 'domination') hint = 'Enemy Core — destroy it to knock them out!';
+      else if (rel === 'war') hint = e.isCity ? (e.hp <= e.maxHp * 0.25 ? 'Weakened! Walk infantry in to capture it.' : 'Bombard below 25% HP, then capture with infantry.') : 'Right-click with units to attack.';
       else if (rel === 'alliance') hint = 'Your ally.';
       else hint = 'Attacking them will declare war.';
     }
@@ -617,25 +627,50 @@ const UI = (() => {
     if (units.length) {
       const armed = units.some((u) => u.def.weapon);
       const engs = units.filter((u) => u.def.builder);
-      slots.title = engs.length === units.length ? 'Engineer · Build' : engs.length ? 'Army & Engineers' : 'Army orders';
+      slots.title = engs.length === units.length ? 'Engineer · Build' : engs.length ? 'Army & Engineers' : units.some((u) => u.cargo) ? 'Transport' : 'Army orders';
       if (armed) {
         put(5, { svg: 'attack', title: 'Attack Move', label: 'Attack', desc: 'Move to a spot and fight every enemy on the way. Press <kbd>A</kbd>, then left-click the ground.', active: inp.mode === 'amove', action: () => inp.setMode('amove') });
         put(7, { svg: 'hold', title: 'Hold Position', label: 'Hold', desc: 'Stay put and only shoot enemies in range.', action: () => { g.cmdHold(me, units.map((u) => u.id)); Sound.play('move'); } });
       }
       put(6, { svg: 'stop', title: 'Stop', label: 'Stop', desc: 'Cancel current orders.', action: () => { g.cmdStop(me, units.map((u) => u.id)); } });
+      const transports = units.filter((u) => u.cargo && u.cargo.length);
+      if (transports.length) {
+        const n = transports.reduce((a, t) => a + t.cargo.length, 0);
+        put(9, { svg: 'upgrade', title: 'Unload', label: `Unload ${n}`, desc: 'Drop off everyone aboard next to the transport. Boats must be next to the shore.', action: () => {
+          const k = g.cmdUnload(me, transports.map((t) => t.id));
+          if (!k) { flashHint('No room to unload here — move next to open land'); Sound.play('error'); } else Sound.play('move');
+        } });
+      }
       if (engs.length) {
-        const order = [['barracks', 0], ['factory', 1], ['hangar', 2], ['lab', 3], ['extractor', 4], ['depot', 10], ['turret', 11], ['plasmatower', 12], ['radar', 13]];
-        for (const [type, i] of order) {
+        const builds = [...new Set(engs.flatMap((e) => e.def.builds))];
+        const pages = UNITS.engineer.builds.every((t) => builds.includes(t))
+          ? [[['barracks', 0], ['factory', 1], ['hangar', 2], ['harbor', 3], ['hospital', 4], ['lab', 10], ['depot', 11], ['radar', 12]],
+             [['farm', 0], ['extractor', 1], ['goldmine', 2]],
+             [['wall', 0], ['gate', 1], ['turret', 2], ['cannonturret', 3], ['samsite', 4], ['plasmatower', 10], ['mine', 11]]]
+          : [builds.map((t, i) => [t, i < 5 ? i : i + 5])];
+        if (buildPage >= pages.length) buildPage = 0;
+        const PAGE_NAMES = ['Base', 'Economy', 'Defense'];
+        if (pages.length > 1) {
+          slots.title = `Engineer · ${PAGE_NAMES[buildPage]}`;
+          pages.forEach((_, pi) => {
+            if (pi === buildPage) return;
+            const idx = [13, 14][pages.filter((__, k) => k !== buildPage).indexOf(_)];
+            put(idx, { svg: ['build', 'credits', 'shield'][pi], title: `${PAGE_NAMES[pi]} buildings`, label: PAGE_NAMES[pi], desc: pi === 0 ? 'Barracks, factories, harbor, hospital, labs…' : pi === 1 ? 'Farms, Xenite Extractors and Gold Mines.' : 'Walls, gates, turrets, missile defense and mines.', action: () => { buildPage = pi; cardSig = ''; } });
+          });
+        } else slots.title = engs.every((e) => e.naval) ? 'Builder Boat · Build' : slots.title;
+        for (const [type, i] of pages[buildPage]) {
           const def = BUILDINGS[type];
           const locked = def.tech && !g.has(me, def.tech) ? `Research ${TECHS[def.tech].name} first` : null;
+          const extra = def.incC ? `<div class="tt-good">${ic('credits')}+${def.incC} credits/s</div>` : def.incX ? `<div class="tt-good">${ic('xenite')}+${def.incX} xenite/s</div>` : '';
           put(i, {
             icon: Sprites.icon(type, p.color), title: def.name, label: SHORT[type],
-            desc: esc(def.desc) + (def.weapon ? `<div class="tt-stats"><span>${ic('sword')}${def.weapon.dmg} dmg</span><span>${ic('range')}Range ${def.weapon.range}</span></div>` : '') + '<div class="tt-note">Click, then place it inside your borders. Hold Shift to place several.</div>',
+            desc: esc(def.desc) + extra + (def.weapon ? `<div class="tt-stats"><span>${ic('sword')}${def.weapon.dmg} dmg</span><span>${ic('range')}Range ${def.weapon.range}</span><span>${def.weapon.air && def.weapon.ground ? 'Ground + air' : def.weapon.air ? 'Air only' : 'Ground only'}</span></div>` : '') +
+              `<div class="tt-note">${def.line ? 'Click and drag to build a line.' : 'Click, then place it. Hold Shift to place several.'}</div>`,
             cost: def.cost, time: def.buildTime, locked, poor: !g.canAfford(me, def.cost), active: inp.mode === 'place' && inp.placeType === type,
             action: () => { if (locked) { flashHint(locked); Sound.play('error'); return; } inp.startPlacement(type); },
           });
         }
-        put(8, { svg: 'repair', title: 'Repair', label: 'Repair', desc: 'Click a damaged building or city to repair it, or an unfinished one to help build it.', active: inp.mode === 'repair', action: () => inp.setMode('repair') });
+        put(8, { svg: 'repair', title: 'Repair', label: 'Repair', desc: 'Click a damaged building or city to repair it — this also puts out fires. Click an unfinished one to help build it.', active: inp.mode === 'repair', action: () => inp.setMode('repair') });
       }
       return slots;
     }
@@ -801,7 +836,12 @@ const UI = (() => {
       if (w) {
         const st = strengths(w);
         side = `<div class="matchup">${st.strong.length ? `<div class="good">${ic('check')}Strong vs ${st.strong.join(', ')}</div>` : ''}${st.weak.length ? `<div class="bad">${ic('warn')}Weak vs ${st.weak.join(', ')}</div>` : ''}${!w.air ? `<div class="bad">${ic('warn')}Can't hit aircraft</div>` : ''}</div>`;
-      } else if (e.def.builder) side = `<div class="matchup"><div>${ic('build')}Builds structures (Q–T, Z–V)</div><div>${ic('flag')}Captures villages 2× faster</div></div>`;
+      } else if (e.def.builder) side = e.naval ? `<div class="side-hint">Builds Offshore Oil Rigs on the glowing orange rings at sea, and Naval Mines.</div>` : `<div class="matchup"><div>${ic('build')}Builds structures — 3 pages of buildings</div><div>${ic('flag')}Captures villages 2× faster</div></div>`;
+      else if (e.def.heal) side = `<div class="side-hint">${ic('peace')} Automatically heals the most injured friendly infantry nearby.</div>`;
+      if (e.cargo) {
+        const used = g.cargoUsed(e), cap = e.def.cargo.cap;
+        side = `<div class="queue"><span class="qlabel">Aboard ${used}/${cap} — ${e.def.cargo.carries === 'inf' ? 'infantry only' : 'ground units'}</span><div class="qitems">${e.cargo.map((c) => `<div class="qitem" data-tip="${esc(c.def.name)}"><img src="${Sprites.icon(c.type, col, 38)}"></div>`).join('') || '<span class="muted" style="font-size:13px">Empty — select units and right-click this transport to board</span>'}</div></div>` + side;
+      }
     } else if (e.isCity) {
       if (e.owner >= 0) {
         const lv = CITY.levels[e.level];
@@ -937,6 +977,8 @@ const UI = (() => {
         ${card('flag', 'Capture villages', 'Right-click a grey village with soldiers or Engineers and wait next to it. Enemy cities must be bombarded below 25% HP first.')}
         ${card('build', 'Build a base', 'Select an Engineer to build. You can only build inside your borders. Barracks train infantry, Factories make vehicles.')}
         ${card('diplomacy', 'Make friends — or enemies', 'Everyone starts Neutral. Offer Peace for trade income, form Alliances to win together, or declare War. Breaking a treaty angers everyone.')}
+ ${card('build', 'Walls & defenses', 'Engineers have three build pages. Drag to build <b>Walls</b>; <b>Gates</b> let only you and allies through. Turrets, Missile Defense and hidden Mines guard your borders. Buildings below half health burn until repaired.')}
+        ${card('diplomacy', 'Ships & transports', 'Build a <b>Harbor</b> on the coast for boats. Builder Boats claim offshore oil. Right-click a Transporter, Helicopter or Barge with units to board; press <kbd>G</kbd> to unload.')}
         ${card('research', 'Research', 'Build a Research Lab and press <kbd>F2</kbd> to unlock tanks, aircraft, plasma weapons, Titan Walkers and Orbital Strikes.')}
       </div>
       <div class="help-cols"><div>
@@ -957,7 +999,7 @@ const UI = (() => {
         <tr><td><kbd>F2</kbd> · <kbd>F3</kbd> · <kbd>P</kbd> · <kbd>Esc</kbd></td><td>Research · Diplomacy · Pause · Menu</td></tr>
       </table></div></div>
       <h3>Game modes</h3>
-      <p><b>Conquest</b>: capture every rival city. <b>Territory</b>: your coalition holds the target share of land for 60 seconds. <b>Fog of War</b>: conquest where you only see what your forces see — build a Radar Array.</p>
+      <p><b>Conquest</b>: capture every rival city. <b>Domination</b>: destroy every rival capital (their Core). <b>Territory</b>: your coalition holds the target share of land for 60 seconds. <b>Fog of War</b>: conquest where you only see what your forces see — build a Radar Array.</p>
       </div>`, null, inGame);
     $('#h-close').onclick = closeModal;
   }

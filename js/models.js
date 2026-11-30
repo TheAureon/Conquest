@@ -67,6 +67,20 @@ const Models = (() => {
     } else if (kind === 'rocket') {
       body.cyl(0.035, 0.035, 0.3, '#3d4650', 0.02, 0.27, 0.06, 0, Math.PI / 2, 8);
       body.cyl(0.03, 0.03, 0.02, '#ff7a3d', 0.17, 0.27, 0.06, 0, Math.PI / 2, 8);
+    } else if (kind === 'scout') {
+      body.box(0.16, 0.025, 0.025, DARK, 0.08, 0.17, 0.06);
+      body.box(0.03, 0.12, 0.03, '#9aa3ad', -0.05, 0.36, 0.03);                      // antenna
+    } else if (kind === 'gunner') {
+      body.box(0.3, 0.05, 0.05, DARK, 0.12, 0.17, 0.06);
+      body.box(0.08, 0.08, 0.1, '#3d4650', -0.06, 0.17, 0);                          // ammo pack
+      body.box(0.04, 0.05, 0.05, '#c9a227', 0.02, 0.14, 0.09);
+    } else if (kind === 'sniper') {
+      body.box(0.38, 0.025, 0.025, DARK, 0.16, 0.17, 0.06);
+      body.box(0.08, 0.035, 0.035, '#4a5560', 0.08, 0.2, 0.06);                      // scope
+      body.box(0.16, 0.05, 0.2, '#56603f', 0, 0.2, 0);                               // ghillie
+    } else if (kind === 'medic') {
+      body.box(0.12, 0.1, 0.14, '#f2f4f6', -0.04, 0.17, 0);
+      glow.box(0.02, 0.06, 0.02, '#ff3b3b', -0.11, 0.18, 0).box(0.02, 0.02, 0.07, '#ff3b3b', -0.11, 0.18, 0);
     } else if (kind === 'exo') {
       body.box(0.18, 0.12, 0.26, sh(c, -0.05), 0, 0.22, 0);                         // armor
       body.box(0.24, 0.05, 0.05, STEEL, 0.12, 0.16, 0.1);
@@ -81,7 +95,7 @@ const Models = (() => {
   function unitModel(type, c) {
     let body = new Builder(), turret = null, glow = new Builder(), tglow = null, rotor = null, turretY = 0, rotorY = 0, scale = 1;
     switch (type) {
-      case 'engineer': case 'rifleman': case 'rocket': case 'exo': {
+      case 'engineer': case 'rifleman': case 'rocket': case 'exo': case 'scout': case 'gunner': case 'sniper': case 'medic': {
         const m = infantry(c, type); body = m.body; glow = m.glow; scale = m.scale;
         break;
       }
@@ -113,6 +127,78 @@ const Models = (() => {
         }
         break;
       }
+      case 'lighttank':
+        body.box(0.5, 0.1, 0.1, DARK, 0, 0.06, 0.16).box(0.5, 0.1, 0.1, DARK, 0, 0.06, -0.16);
+        body.box(0.48, 0.12, 0.28, sh(c, -0.15), 0, 0.15, 0);
+        turret = new Builder(); turretY = 0.21;
+        turret.box(0.2, 0.09, 0.18, c, -0.02, 0.05, 0);
+        turret.cyl(0.022, 0.026, 0.32, STEEL, 0.2, 0.05, 0, 0, Math.PI / 2, 8);
+        break;
+      case 'transporter':
+        for (const x of [0.2, 0, -0.2]) for (const z of [0.18, -0.18]) body.cyl(0.07, 0.07, 0.06, '#1c2026', x, 0.07, z, Math.PI / 2, 0, 10);
+        body.box(0.66, 0.2, 0.34, sh(c, -0.2), 0, 0.2, 0);
+        body.box(0.2, 0.12, 0.32, sh(c, -0.05), 0.24, 0.32, 0, 0, 0, -0.35);
+        body.box(0.04, 0.08, 0.3, '#9fd6ff', 0.33, 0.27, 0);
+        body.box(0.3, 0.03, 0.36, c, -0.12, 0.31, 0);
+        turret = new Builder(); turretY = 0.33;
+        turret.cyl(0.05, 0.06, 0.06, DARK, -0.05, 0.03, 0);
+        turret.box(0.2, 0.025, 0.025, DARK, 0.06, 0.05, 0);
+        break;
+      case 'missiletruck':
+        for (const x of [0.22, 0.02, -0.18]) for (const z of [0.16, -0.16]) body.cyl(0.07, 0.07, 0.06, '#1c2026', x, 0.07, z, Math.PI / 2, 0, 10);
+        body.box(0.7, 0.1, 0.3, sh(c, -0.25), 0, 0.15, 0);
+        body.box(0.18, 0.18, 0.3, c, 0.24, 0.27, 0);
+        body.box(0.06, 0.08, 0.26, '#9fd6ff', 0.33, 0.29, 0);
+        turret = new Builder(); turretY = 0.22;
+        turret.box(0.34, 0.16, 0.26, '#4b5560', -0.12, 0.12, 0, 0, 0, 0.35);
+        for (const z of [0.07, -0.07]) for (const yy of [0.15, 0.22]) turret.cyl(0.025, 0.025, 0.02, '#ff7a3d', 0.04, yy, z, 0, Math.PI / 2 - 0.35, 6);
+        break;
+      case 'chopper':
+        body.box(0.64, 0.2, 0.24, sh(c, -0.15), 0, 0, 0);
+        body.box(0.16, 0.14, 0.2, '#9fd6ff', 0.3, 0.02, 0);
+        body.box(0.4, 0.05, 0.05, DARK, -0.48, 0.05, 0);
+        body.box(0.05, 0.16, 0.12, c, -0.66, 0.1, 0);
+        body.box(0.5, 0.03, 0.03, DARK, 0, -0.14, 0.12).box(0.5, 0.03, 0.03, DARK, 0, -0.14, -0.12);
+        rotor = new Builder(); rotorY = 0.14;
+        rotor.box(1.3, 0.01, 0.05, '#d8dde3', 0, 0, 0).box(0.05, 0.01, 1.3, '#d8dde3', 0, 0, 0);
+        break;
+      case 'builderboat':
+        body.box(0.56, 0.12, 0.3, '#d9dde2', 0, 0.06, 0);
+        body.box(0.16, 0.2, 0.3, sh(c, -0.1), -0.16, 0.2, 0);
+        body.box(0.04, 0.4, 0.04, '#ffcc33', 0.12, 0.3, 0);
+        body.box(0.3, 0.03, 0.03, '#ffcc33', 0.25, 0.48, 0);
+        break;
+      case 'speedboat':
+        body.box(0.6, 0.1, 0.24, '#e6e9ed', 0, 0.05, 0);
+        body.cone(0.12, 0.22, '#e6e9ed', 0.38, 0.05, 0, 4, 0, -Math.PI / 2);
+        body.box(0.2, 0.08, 0.2, c, -0.06, 0.14, 0);
+        body.box(0.06, 0.06, 0.18, '#9fd6ff', 0.06, 0.15, 0);
+        turret = new Builder(); turretY = 0.18;
+        turret.box(0.22, 0.025, 0.025, DARK, 0.1, 0.02, 0).cyl(0.04, 0.05, 0.05, DARK, 0, 0, 0);
+        break;
+      case 'barge':
+        body.box(0.9, 0.14, 0.48, '#6b737c', 0, 0.07, 0);
+        body.box(0.92, 0.06, 0.06, c, 0, 0.17, 0.24).box(0.92, 0.06, 0.06, c, 0, 0.17, -0.24);
+        body.box(0.18, 0.22, 0.4, sh(c, -0.2), -0.36, 0.25, 0);
+        body.box(0.04, 0.12, 0.46, '#3a4048', 0.45, 0.2, 0);
+        break;
+      case 'destroyer':
+        body.box(1.1, 0.16, 0.36, '#7a838d', 0, 0.08, 0);
+        body.cone(0.18, 0.34, '#7a838d', 0.72, 0.08, 0, 4, 0, -Math.PI / 2);
+        body.box(0.36, 0.22, 0.26, sh(c, -0.15), -0.12, 0.27, 0);
+        body.box(0.16, 0.18, 0.18, c, -0.12, 0.47, 0);
+        body.cyl(0.015, 0.015, 0.4, '#bbb', -0.2, 0.6, 0, 0, 0, 5);
+        body.cyl(0.06, 0.07, 0.2, '#4a5058', -0.42, 0.3, 0, 0, 0, 8);
+        turret = new Builder(); turretY = 0.2;
+        turret.cyl(0.11, 0.12, 0.08, c, 0.36, 0.02, 0, 0, 0, 10);
+        turret.cyl(0.025, 0.03, 0.32, STEEL, 0.52, 0.05, 0.04, 0, Math.PI / 2, 8).cyl(0.025, 0.03, 0.32, STEEL, 0.52, 0.05, -0.04, 0, Math.PI / 2, 8);
+        break;
+      case 'submarine':
+        body.add(new THREE.CapsuleGeometry ? new THREE.CapsuleGeometry(0.13, 0.7, 4, 10) : new THREE.CylinderGeometry(0.13, 0.13, 0.9, 10), '#3c444c', 0, 0.02, 0, 0, 0, Math.PI / 2);
+        body.box(0.2, 0.18, 0.1, sh(c, -0.25), 0.05, 0.16, 0);
+        body.box(0.02, 0.12, 0.02, '#9aa3ad', 0.08, 0.3, 0);
+        body.box(0.08, 0.1, 0.02, sh(c, -0.25), -0.44, 0.04, 0);
+        break;
       case 'hovertank':
         body.box(0.56, 0.1, 0.36, sh(c, -0.2), 0, 0.1, 0);
         body.box(0.2, 0.1, 0.48, sh(c, -0.3), -0.18, 0.1, 0);
@@ -255,6 +341,80 @@ const Models = (() => {
         spin.cyl(0.02, 0.02, 0.5, '#888', 0.22, 0.15, 0, 0, Math.PI / 2 - 0.4, 6);
         glow.sphere(0.06, '#ff4747', 0, 0.95, 0, 6);
         break;
+      case 'harbor':
+        body.box(S * 0.94, 0.12, S * 0.94, '#6b6253', 0, 0.06, 0);
+        body.box(1.1, 0.4, 0.7, '#8a929b', -0.3, 0.32, -0.4);
+        body.box(1.16, 0.06, 0.76, c, -0.3, 0.55, -0.4);
+        body.box(0.1, 1.1, 0.1, '#ffcc33', 0.6, 0.6, 0.5);
+        body.box(0.9, 0.08, 0.08, '#ffcc33', 0.3, 1.12, 0.5);
+        body.box(0.04, 0.4, 0.04, '#555', -0.1, 0.9, 0.5);
+        body.box(0.3, 0.2, 0.3, '#b86b3a', 0.35, 0.22, -0.55).box(0.3, 0.2, 0.3, '#3a7ab8', 0.35, 0.22, -0.2);
+        for (let i = 0; i < 5; i++) body.cyl(0.04, 0.04, 0.3, '#5a4a3a', -0.8 + i * 0.4, 0.1, 0.9, 0, 0, 6);
+        break;
+      case 'hospital':
+        body.box(S * 0.92, 0.08, S * 0.92, '#c9d0d8', 0, 0.04, 0);
+        body.box(1.4, 0.55, 1.0, '#eef1f4', 0, 0.35, -0.1);
+        body.box(1.44, 0.06, 1.04, c, 0, 0.65, -0.1);
+        glow.box(0.12, 0.42, 0.04, '#ff3b3b', 0, 0.4, 0.42).box(0.42, 0.12, 0.04, '#ff3b3b', 0, 0.4, 0.42);
+        glow.box(0.12, 0.02, 0.42, '#ff3b3b', 0, 0.69, -0.1).box(0.42, 0.02, 0.12, '#ff3b3b', 0, 0.69, -0.1);
+        body.box(0.5, 0.02, 0.5, '#444c55', 0.45, 0.67, -0.35);
+        break;
+      case 'farm':
+        body.box(S * 0.96, 0.05, S * 0.96, '#6b4f2e', 0, 0.025, 0);
+        for (let i = 0; i < 6; i++) body.box(1.7, 0.1, 0.12, i % 2 ? '#a7c94a' : '#c9b13a', 0.05, 0.08, -0.75 + i * 0.3);
+        body.box(0.4, 0.4, 0.4, '#a0412e', -0.65, 0.25, 0.65);
+        body.cone(0.32, 0.25, '#5a2a20', -0.65, 0.57, 0.65, 4);
+        body.cyl(0.1, 0.1, 0.6, '#c9ced6', 0.7, 0.3, 0.7, 0, 0, 8);
+        body.box(0.12, 0.04, 0.12, c, 0.7, 0.62, 0.7);
+        break;
+      case 'goldmine':
+        body.box(0.92, 0.12, 0.92, '#5b4a32', 0, 0.06, 0);
+        body.box(0.1, 0.65, 0.1, '#6b4a2a', -0.3, 0.38, 0).box(0.1, 0.65, 0.1, '#6b4a2a', 0.3, 0.38, 0).box(0.72, 0.1, 0.12, '#6b4a2a', 0, 0.72, 0);
+        body.box(0.12, 0.08, 0.6, c, 0, 0.8, 0);
+        glow.oct(0.12, '#ffd34d', -0.1, 0.18, 0.25, 1.2).oct(0.09, '#ffe680', 0.15, 0.15, 0.3, 1.1);
+        body.box(0.26, 0.14, 0.18, '#3a3f46', 0.2, 0.16, -0.25);
+        break;
+      case 'oilrig':
+        for (const [x, z] of [[-0.3, -0.3], [0.3, -0.3], [-0.3, 0.3], [0.3, 0.3]]) body.cyl(0.05, 0.06, 0.9, '#5a636d', x, -0.25, z, 0, 0, 6);
+        body.box(0.9, 0.1, 0.9, '#7a838d', 0, 0.22, 0);
+        body.box(0.4, 0.3, 0.4, sh(c, -0.15), -0.15, 0.42, -0.15);
+        body.cyl(0.03, 0.12, 0.9, '#c9a227', 0.2, 0.7, 0.2, 0, 0, 4);
+        glow.sphere(0.06, '#ff8a3d', 0.2, 1.17, 0.2, 6);
+        break;
+      case 'wall':
+        body.box(0.98, 0.62, 0.98, '#8b8f94', 0, 0.31, 0);
+        body.box(1.0, 0.08, 1.0, sh(c, -0.1), 0, 0.5, 0);
+        body.box(0.98, 0.06, 0.98, '#a2a7ad', 0, 0.65, 0);
+        break;
+      case 'gate':
+        body.box(0.24, 0.85, 0.24, '#8b8f94', 0, 0.42, 0.38).box(0.24, 0.85, 0.24, '#8b8f94', 0, 0.42, -0.38);
+        body.box(0.3, 0.12, 1.0, sh(c, -0.1), 0, 0.85, 0);
+        body.box(0.08, 0.5, 0.5, c, 0, 0.3, 0);
+        glow.box(0.26, 0.06, 0.06, '#5dff8a', 0, 0.95, 0);
+        break;
+      case 'cannonturret':
+        body.cyl(0.42, 0.46, 0.18, '#4a5058', 0, 0.09, 0, 0, 0, 12);
+        body.cyl(0.3, 0.34, 0.2, sh(c, -0.2), 0, 0.28, 0, 0, 0, 10);
+        turret = new Builder(); turretY = 0.48;
+        turret.box(0.38, 0.2, 0.34, c, 0, 0, 0);
+        turret.cyl(0.05, 0.06, 0.5, STEEL, 0.38, 0.02, 0, 0, Math.PI / 2, 8);
+        break;
+      case 'samsite':
+        body.cyl(0.42, 0.46, 0.14, '#4a5058', 0, 0.07, 0, 0, 0, 12);
+        turret = new Builder(); turretY = 0.3;
+        turret.box(0.28, 0.12, 0.28, sh(c, -0.15), 0, 0, 0);
+        for (const z of [0.12, -0.12]) turret.box(0.42, 0.14, 0.12, '#d8dde3', 0.05, 0.16, z, 0, 0, 0.5);
+        tglow = new Builder(); tglow.box(0.03, 0.08, 0.08, '#ff5a3d', 0.26, 0.28, 0.12).box(0.03, 0.08, 0.08, '#ff5a3d', 0.26, 0.28, -0.12);
+        break;
+      case 'mine':
+        body.cyl(0.18, 0.2, 0.06, '#4a4f3a', 0, 0.03, 0, 0, 0, 10);
+        glow.sphere(0.035, '#ff3b3b', 0, 0.08, 0, 6);
+        break;
+      case 'navalmine':
+        body.sphere(0.17, '#3a3f46', 0, 0.05, 0, 10);
+        for (const [x, y, z] of [[0.18, 0.05, 0], [-0.18, 0.05, 0], [0, 0.05, 0.18], [0, 0.05, -0.18], [0, 0.23, 0]]) body.cyl(0.02, 0.02, 0.08, '#777', x, y, z, z ? Math.PI / 2 : 0, x ? Math.PI / 2 : 0, 5);
+        glow.sphere(0.03, '#ff3b3b', 0, 0.24, 0, 6);
+        break;
       case 'turret': case 'plasmatower': {
         const pl = type === 'plasmatower';
         body.cyl(0.42, 0.46, 0.18, '#4a5058', 0, 0.09, 0, 0, 0, 12);
@@ -275,8 +435,21 @@ const Models = (() => {
     return { body, glow, turret, tglow, turretY, spin, spinY };
   }
 
-  function depositModel() {
+  function depositModel(kind = 'xen') {
     const glow = new Builder();
+    if (kind === 'gold') {
+      const b = new Builder();
+      b.oct(0.22, '#6b5a3a', 0, 0.05, 0, 0.6, 0.2);
+      glow.oct(0.1, '#ffd34d', -0.12, 0.14, 0.05, 1.3).oct(0.12, '#ffe066', 0.1, 0.16, -0.06, 1.4).oct(0.08, '#f2b52a', 0.02, 0.1, 0.16, 1.2);
+      for (const p of b.parts) glow.parts.push(p);
+      return glow.build();
+    }
+    if (kind === 'sea') {
+      glow.torus(0.38, 0.03, '#ff9a3d', 0, 0.02, 0);
+      glow.torus(0.22, 0.025, '#ffc070', 0, 0.02, 0);
+      glow.sphere(0.07, '#2a2018', 0, 0.0, 0, 8);
+      return glow.build();
+    }
     glow.oct(0.13, '#9b5cf0', -0.15, 0.15, 0.08, 2.0, 0.3);
     glow.oct(0.16, '#c693ff', 0.08, 0.22, -0.05, 2.2, 0.9);
     glow.oct(0.1, '#7b3fd1', 0.2, 0.12, 0.15, 1.8, 0.1);

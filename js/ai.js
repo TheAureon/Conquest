@@ -1,7 +1,7 @@
 'use strict';
 // Computer opponents: economy, expansion, research, army management, defense and diplomacy.
 
-const TECH_ORDER = ['rocketry', 'armor', 'logistics', 'urban', 'exo', 'artillery', 'aerospace', 'fortify',
+const TECH_ORDER = ['rocketry', 'armor', 'logistics', 'urban', 'exo', 'artillery', 'naval', 'aerospace', 'fortify',
   'plasma', 'hover', 'gunship', 'nanite', 'titan', 'orbital'];
 
 class AIPlayer {
@@ -45,7 +45,7 @@ class AIPlayer {
 
   scan() {
     const g = this.g, me = this.pid;
-    this.cities = []; this.blds = []; this.byType = {}; this.units = []; this.engineers = []; this.army = [];
+    this.cities = []; this.blds = []; this.byType = {}; this.units = []; this.engineers = []; this.army = []; this.boats = []; this.navy = []; this.medics = [];
     for (const b of g.buildings) {
       if (b.dead || b.owner !== me) continue;
       if (b.isCity) this.cities.push(b);
@@ -54,7 +54,10 @@ class AIPlayer {
     for (const u of g.units) {
       if (u.dead || u.owner !== me) continue;
       this.units.push(u);
-      if (u.def.builder) this.engineers.push(u); else this.army.push(u);
+      if (u.def.builder) (u.naval ? this.boats : this.engineers).push(u);
+      else if (u.naval) { if (u.def.weapon) this.navy.push(u); }
+      else if (u.def.weapon) this.army.push(u);
+      else if (u.def.heal) this.medics.push(u);
     }
     this.capital = this.cities.find((c) => c.capital) || this.cities[0];
     this.enemies = g.players.filter((o) => o.alive && g.hostile(me, o.id)).map((o) => o.id);
@@ -112,6 +115,18 @@ class AIPlayer {
         g.cmdMove(me, [e.id], this.capital.x + 50, this.capital.y + 50);
       }
     }
+    // builder boats: claim offshore oil
+    const harbor = this.blds.find((b) => b.type === 'harbor' && b.built);
+    const sea = this.freeDeposits('sea');
+    if (harbor && sea.length && this.boats.length < 1 && !harbor.queue.some((q) => q.type === 'builderboat')) g.cmdTrain(me, harbor.id, 'builderboat');
+    for (const bt of this.boats) {
+      if (bt.order.type === 'build' || bt.order.type === 'repair' || bt.pathPending) continue;
+      const free = sea.filter((d) => !g.blocked[d.y * g.W + d.x]);
+      if (!free.length || !g.canAfford(me, BUILDINGS.oilrig.cost)) break;
+      free.sort((a, b) => Math.hypot(a.x * TILE - bt.x, a.y * TILE - bt.y) - Math.hypot(b.x * TILE - bt.x, b.y * TILE - bt.y));
+      g.cmdBuild(me, [bt.id], 'oilrig', free[0].x, free[0].y);
+    }
+
     // city upgrades
     const reserve = this.d.reserve + (this.atWar ? 150 : 0);
     if (!this.atWar || this.army.length >= this.d.minArmy * 0.6) {
@@ -130,11 +145,18 @@ class AIPlayer {
     const plan = [];
     const need = (type, n) => { if ((c[type] || 0) < n && g.techOk(me, type)) plan.push(type); };
     need('barracks', 1);
-    if (this.freeDeposits().length) plan.push('extractor');
+    if (this.freeDeposits('xen').length) plan.push('extractor');
+    need('farm', Math.min(6, 1 + nc));
+    if (this.freeDeposits('gold').length) plan.push('goldmine');
     if (t > 45 || p.credits > 450) need('lab', 1);
     if (t > 80 || nc >= 3) need('factory', 1);
     if (p.popCap - g.popUsed(me) < 6 && p.popCap < 200 && (c.depot || 0) < 12) plan.push('depot');
-    if (this.freeDeposits().length > 1) plan.push('extractor');
+    if (this.freeDeposits('xen').length > 1) plan.push('extractor');
+    if (this.waterMap() && (t > 150 || nc >= 4)) need('harbor', 1);
+    if (this.atWar && t > 240) need('hospital', 1);
+    if (this.atWar && this.enemyHeavy > 0.25) need('cannonturret', Math.min(4, Math.floor(nc / 2)));
+    if (this.atWar && this.enemyAir > 0.15) need('samsite', Math.min(4, Math.floor(nc / 2)));
+    if (this.atWar && this.d.aggression >= 1 && (c.mine || 0) < 4) plan.push('mine');
     if (nc >= 4) need('barracks', 2);
     if (nc >= 6) need('factory', 2);
     if (g.has(me, 'aerospace')) need('hangar', 1);
@@ -148,19 +170,45 @@ class AIPlayer {
     return plan;
   }
 
-  freeDeposits() {
+  freeDeposits(kind = 'xen') {
     const g = this.g, me = this.pid, out = [];
     for (const d of g.map.deposits) {
+      if (d.kind !== kind) continue;
       const i = d.y * g.W + d.x;
-      if (g.terrOwner[i] === me && !g.blocked[i]) out.push(d);
+      if ((kind === 'sea' || g.terrOwner[i] === me) && !g.blocked[i]) out.push(d);
     }
     return out;
   }
 
+  waterMap() {
+    if (this._water === undefined) {
+      const g = this.g; let w = 0;
+      for (let i = 0; i < g.W * g.H; i++) if (!TERRAIN[g.map.tiles[i]].land) w++;
+      this._water = w / (g.W * g.H) > 0.12;
+    }
+    return this._water;
+  }
+
+  mineSpot() {
+    const g = this.g, me = this.pid, front = this.frontierCity();
+    if (!front) return null;
+    let foe = null, bd = Infinity;
+    for (const c of g.buildings) if (c.isCity && !c.dead && c.owner >= 0 && g.hostile(me, c.owner)) { const d = Math.hypot(c.x - front.x, c.y - front.y); if (d < bd) { bd = d; foe = c; } }
+    if (!foe) return null;
+    const ang = Math.atan2(foe.y - front.y, foe.x - front.x);
+    for (let k = 0; k < 12; k++) {
+      const r = 5 + this.rng() * 4, a = ang + (this.rng() - 0.5) * 1.2;
+      const tx = Math.floor((front.x + Math.cos(a) * r * TILE) / TILE), ty = Math.floor((front.y + Math.sin(a) * r * TILE) / TILE);
+      if (g.canPlace(me, 'mine', tx, ty)) return [tx, ty];
+    }
+    return null;
+  }
+
   findSpot(type) {
     const g = this.g, me = this.pid, def = BUILDINGS[type];
+    if (def.mine) return this.mineSpot();
     if (def.onDeposit) {
-      const f = this.freeDeposits();
+      const f = this.freeDeposits(def.onDeposit);
       if (!f.length) return null;
       f.sort((a, b) => this.distToCity(a.x, a.y) - this.distToCity(b.x, b.y));
       return [f[0].x, f[0].y];
@@ -191,6 +239,9 @@ class AIPlayer {
     const g = this.g;
     for (let y = ty - 1; y <= ty + s; y++) for (let x = tx - 1; x <= tx + s; x++) {
       if (x >= tx && x < tx + s && y >= ty && y < ty + s) continue;
+      if (x < 0 || y < 0 || x >= g.W || y >= g.H) return false;
+      const tt = g.map.tiles[y * g.W + x];
+      if ((tt === T.DEEP || tt === T.SHALLOW) && !g.blocked[y * g.W + x]) continue;
       if (!g.path.passable(x, y, 'ground')) return false;
       if (g.depositAt[y * g.W + x] >= 0) return false;
     }
@@ -289,7 +340,13 @@ class AIPlayer {
     const w = {
       rifleman: 3, rocket: 2.2, exo: 2.6, buggy: cnt('buggy') < 2 ? 1.6 : 0.3, tank: 3, artillery: cnt('artillery') < 4 ? 1.3 : 0.4,
       hovertank: 2.6, titan: p.credits > 900 && p.xenite > 300 ? 1.4 : 0, drone: 2, gunship: 2.2,
+      scout: cnt('scout') < 1 ? 1 : 0.1, gunner: 2, sniper: cnt('sniper') < 3 ? 1 : 0.3, lighttank: 2, missiletruck: 1.2,
+      transporter: 0, chopper: 0, barge: 0, builderboat: 0,
+      medic: this.medics.length < Math.floor(this.army.length / 6) ? 1 : 0,
+      speedboat: 1, destroyer: 2.2, submarine: 1.2,
     };
+    if (btype === 'harbor' && (!this.waterMap() || this.navy.length > Math.max(3, this.army.length * 0.25))) return null;
+    if (this.enemyAir > 0.2) w.missiletruck *= 2;
     if (this.enemyHeavy > 0.3) { w.rocket *= 2; w.tank *= 1.3; w.rifleman *= 0.6; }
     if (this.enemyAir > 0.2) { w.rocket *= 1.6; w.rifleman *= 1.3; w.drone *= 1.3; }
     if (g.techOk(me, 'exo')) w.rifleman *= 0.5;
@@ -301,11 +358,13 @@ class AIPlayer {
     for (const t of opts) {
       const c = UNITS[t].cost;
       if (c.x > p.xenite) continue;
-      total += w[t] || 1; list.push(t);
+      const wt = w[t] === undefined ? 1 : w[t];
+      if (wt <= 0) continue;
+      total += wt; list.push(t);
     }
-    if (!list.length) return null;
+    if (!list.length || total <= 0) return null;
     let r = this.rng() * total;
-    for (const t of list) { r -= w[t] || 1; if (r <= 0) return t; }
+    for (const t of list) { r -= w[t] === undefined ? 1 : w[t]; if (r <= 0) return t; }
     return list[list.length - 1];
   }
 
@@ -389,14 +448,57 @@ class AIPlayer {
       }
     }
 
+    // --- navy: hunt enemy ships and coastal buildings
+    if (this.navy.length) {
+      const idleNavy = this.navy.filter((u) => u.order.type === 'idle' && !u.target);
+      if (idleNavy.length) {
+        let tgt = null, bd = Infinity;
+        const c0 = idleNavy[0];
+        for (const e of g.units) {
+          if (e.dead || !e.naval || !g.hostile(me, e.owner)) continue;
+          const d = Math.hypot(e.x - c0.x, e.y - c0.y);
+          if (d < bd) { bd = d; tgt = e; }
+        }
+        if (!tgt && this.atWar && idleNavy.length >= 3) {
+          for (const b of g.buildings) {
+            if (b.dead || b.owner < 0 || !g.hostile(me, b.owner) || b.def.mine) continue;
+            if (!this.coastal(b)) continue;
+            const d = Math.hypot(b.x - c0.x, b.y - c0.y);
+            if (d < bd) { bd = d; tgt = b; }
+          }
+        }
+        if (tgt && bd < 60 * TILE) g.cmdMove(me, idleNavy.map((u) => u.id), tgt.x, tgt.y, true);
+      }
+    }
+    // --- medics follow the army
+    if (this.medics.length && this.army.length) {
+      const a = this.attack ? this.attack.ids.map((id) => g.ent(id)).filter(Boolean) : this.army;
+      if (a.length) {
+        const cx = a.reduce((s2, u) => s2 + u.x, 0) / a.length, cy = a.reduce((s2, u) => s2 + u.y, 0) / a.length;
+        const lag = this.medics.filter((m) => m.order.type === 'idle' && Math.hypot(m.x - cx, m.y - cy) > 5 * TILE);
+        if (lag.length) g.cmdMove(me, lag.map((m) => m.id), cx, cy);
+      }
+    }
+
     // --- rally idle units at the frontier
     const front = this.frontierCity();
     if (front) {
       const rx = front.x, ry = front.y + TILE * 3;
       const idle = this.army.filter((u) => !u.aiTask && u.order.type === 'idle' && Math.hypot(u.x - rx, u.y - ry) > 7 * TILE);
       if (idle.length) g.cmdMove(me, idle.map((u) => u.id), rx, ry, true);
-      for (const b of this.blds) if (b.def.produces && (!b.rally || Math.hypot(b.rally.x - rx, b.rally.y - ry) > 3 * TILE)) b.rally = { x: rx + (this.rng() - 0.5) * 60, y: ry + (this.rng() - 0.5) * 60 };
+      for (const b of this.blds) if (b.def.produces && b.type !== 'harbor' && (!b.rally || Math.hypot(b.rally.x - rx, b.rally.y - ry) > 3 * TILE)) b.rally = { x: rx + (this.rng() - 0.5) * 60, y: ry + (this.rng() - 0.5) * 60 };
     }
+  }
+
+  coastal(b) {
+    if (b._coastal === undefined) {
+      const g = this.g; b._coastal = false;
+      for (let y = b.ty - 4; y <= b.ty + b.size + 4 && !b._coastal; y++) for (let x = b.tx - 4; x <= b.tx + b.size + 4; x++) {
+        if (x < 0 || y < 0 || x >= g.W || y >= g.H) continue;
+        if (!TERRAIN[g.map.tiles[y * g.W + x]].land) { b._coastal = true; break; }
+      }
+    }
+    return b._coastal;
   }
 
   pickTargetCity(pool) {
@@ -408,7 +510,7 @@ class AIPlayer {
     for (const c of g.buildings) {
       if (!c.isCity || c.dead || c.owner < 0 || !g.hostile(this.pid, c.owner)) continue;
       const d = Math.hypot(c.x - cx, c.y - cy) / TILE;
-      const s = d + this.defenseAt(c) / 60 + (c.capital ? -8 : 0);
+      const s = d + this.defenseAt(c) / 60 + (c.capital ? (g.mode === 'domination' ? -40 : -8) : 0);
       if (s < bs) { bs = s; best = c; }
     }
     return best;

@@ -1,5 +1,6 @@
 'use strict';
-// A* pathfinding on the tile grid with terrain costs, building blocking and path smoothing.
+// A* pathfinding on the tile grid with terrain costs, building blocking, gates, wall breaching and path smoothing.
+// Movement classes: 'ground', 'hover', 'naval' ('air' never paths).
 
 class Pathfinder {
   constructor(game) {
@@ -15,25 +16,34 @@ class Pathfinder {
 
   speedAt(i, cls) {
     const t = TERRAIN[this.g.map.tiles[i]];
-    return cls === 'hover' ? t.hover : t.ground;
+    return cls === 'hover' ? t.hover : cls === 'naval' ? (t.naval || 0) : t.ground;
   }
 
-  passable(x, y, cls) {
+  // 0 = blocked, 1 = open, 2 = hostile wall that can be breached (only when an owner is given)
+  pass(x, y, cls, owner) {
     const g = this.g;
-    if (x < 0 || y < 0 || x >= g.W || y >= g.H) return false;
+    if (x < 0 || y < 0 || x >= g.W || y >= g.H) return 0;
     const i = y * g.W + x;
-    if (g.blocked[i]) return false;
-    return this.speedAt(i, cls) > 0;
+    if (this.speedAt(i, cls) <= 0) return 0;
+    if (!g.blocked[i]) return 1;
+    if (owner === undefined || owner < 0) return 0;
+    const b = g.entities.get(g.bldAt[i]);
+    if (!b || !b.def.wall) return 0;
+    if (b.def.gate && b.built && g.allied(owner, b.owner)) return 1;
+    if (cls !== 'naval' && g.hostile(owner, b.owner)) return 2;
+    return 0;
   }
 
-  nearestPassable(tx, ty, cls, maxR = 10, fromX, fromY) {
-    if (this.passable(tx, ty, cls)) return [tx, ty];
+  passable(x, y, cls, owner) { return this.pass(x, y, cls, owner) === 1; }
+
+  nearestPassable(tx, ty, cls, maxR = 10, fromX, fromY, owner) {
+    if (this.passable(tx, ty, cls, owner)) return [tx, ty];
     for (let r = 1; r <= maxR; r++) {
       let best = null, bd = Infinity;
       for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
         if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
         const x = tx + dx, y = ty + dy;
-        if (!this.passable(x, y, cls)) continue;
+        if (!this.passable(x, y, cls, owner)) continue;
         const d = fromX !== undefined ? Math.hypot(x - fromX, y - fromY) : Math.hypot(dx, dy);
         if (d < bd) { bd = d; best = [x, y]; }
       }
@@ -43,10 +53,10 @@ class Pathfinder {
   }
 
   // Returns array of [x,y] tiles from start to goal (smoothed), or null.
-  find(sx, sy, tx, ty, cls, maxNodes = 30000) {
+  find(sx, sy, tx, ty, cls, owner, maxNodes = 30000) {
     const g = this.g, W = g.W;
-    if (!this.passable(tx, ty, cls)) {
-      const p = this.nearestPassable(tx, ty, cls, 12, sx, sy);
+    if (!this.passable(tx, ty, cls, owner)) {
+      const p = this.nearestPassable(tx, ty, cls, 12, sx, sy, owner);
       if (!p) return null;
       tx = p[0]; ty = p[1];
     }
@@ -72,11 +82,12 @@ class Pathfinder {
       for (let d = 0; d < 8; d++) {
         const dx = DIRS[d][0], dy = DIRS[d][1];
         const nx = cx + dx, ny = cy + dy;
-        if (!this.passable(nx, ny, cls)) continue;
-        if (dx !== 0 && dy !== 0 && (!this.passable(cx + dx, cy, cls) || !this.passable(cx, cy + dy, cls))) continue;
+        const p = this.pass(nx, ny, cls, owner);
+        if (!p) continue;
+        if (dx !== 0 && dy !== 0 && (this.pass(cx + dx, cy, cls, owner) !== 1 || this.pass(cx, cy + dy, cls, owner) !== 1)) continue;
         const ni = ny * W + nx;
         if (closed[ni] === gen) continue;
-        const step = (dx !== 0 && dy !== 0 ? 1.4142 : 1) / this.speedAt(ni, cls);
+        const step = (dx !== 0 && dy !== 0 ? 1.4142 : 1) / this.speedAt(ni, cls) + (p === 2 ? 14 : 0);
         const ng = gs[cur] + step;
         if (seen[ni] !== gen || ng < gs[ni]) {
           seen[ni] = gen; gs[ni] = ng; from[ni] = cur;
@@ -93,10 +104,10 @@ class Pathfinder {
       if (c === start) break;
     }
     raw.reverse();
-    return this.smooth(raw, cls);
+    return this.smooth(raw, cls, owner);
   }
 
-  lineClear(x0, y0, x1, y1, cls) {
+  lineClear(x0, y0, x1, y1, cls, owner) {
     const dx = x1 - x0, dy = y1 - y0;
     const len = Math.hypot(dx, dy);
     const steps = Math.ceil(len / 0.3);
@@ -107,21 +118,20 @@ class Pathfinder {
       const cx = x0 + 0.5 + dx * k, cy = y0 + 0.5 + dy * k;
       for (const o of [0, 1, -1]) {
         const tx = Math.floor(cx + px * o), ty = Math.floor(cy + py * o);
-        if (!this.passable(tx, ty, cls)) return false;
-        // avoid smoothing off roads into slow terrain
+        if (this.pass(tx, ty, cls, owner) !== 1) return false;
         if (o === 0 && this.speedAt(ty * this.g.W + tx, cls) < sp0 - 0.25) return false;
       }
     }
     return true;
   }
 
-  smooth(path, cls) {
+  smooth(path, cls, owner) {
     if (path.length <= 2) return path;
     const out = [path[0]];
     let i = 0;
     while (i < path.length - 1) {
       let j = Math.min(path.length - 1, i + 14);
-      while (j > i + 1 && !this.lineClear(path[i][0], path[i][1], path[j][0], path[j][1], cls)) j--;
+      while (j > i + 1 && !this.lineClear(path[i][0], path[i][1], path[j][0], path[j][1], cls, owner)) j--;
       out.push(path[j]);
       i = j;
     }

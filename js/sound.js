@@ -61,6 +61,8 @@ const Sound = (() => {
     cannon: { gap: 0.08, fn: (o, t, v) => { tone(o, t, 'sine', 140, 40, 0.28, 0.5 * v); noiseBurst(o, t, 0.2, 700, 'lowpass', 0.35 * v); } },
     shell: { gap: 0.1, fn: (o, t, v) => { tone(o, t, 'sine', 90, 30, 0.4, 0.55 * v); noiseBurst(o, t, 0.3, 500, 'lowpass', 0.3 * v); } },
     plasma: { gap: 0.06, fn: (o, t, v) => { tone(o, t, 'sawtooth', 1100, 180, 0.18, 0.12 * v); tone(o, t, 'sine', 600, 90, 0.2, 0.15 * v); } },
+    sniper: { gap: 0.1, fn: (o, t, v) => { noiseBurst(o, t, 0.12, 3200, 'highpass', 0.45 * v, 0.7); tone(o, t, 'sine', 900, 200, 0.15, 0.1 * v); } },
+    torpedo: { gap: 0.15, fn: (o, t, v) => { noiseBurst(o, t, 0.7, 400, 'lowpass', 0.3 * v, 1, 150); } },
     impact: { gap: 0.06, fn: (o, t, v) => noiseBurst(o, t, 0.25, 600, 'lowpass', 0.3 * v) },
     boom: { gap: 0.07, fn: (o, t, v) => { noiseBurst(o, t, 0.6, 800, 'lowpass', 0.45 * v, 1, 120); tone(o, t, 'sine', 80, 30, 0.5, 0.4 * v); } },
     bigboom: { gap: 0.1, fn: (o, t, v) => { noiseBurst(o, t, 1.1, 900, 'lowpass', 0.6 * v, 1, 80); tone(o, t, 'sine', 70, 22, 0.9, 0.6 * v); } },

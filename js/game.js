@@ -118,7 +118,9 @@ class Game {
 
   cityMaxHp(c) {
     if (c.owner < 0) return CITY.villageHp;
-    return CITY.levels[c.level].hp * (this.has(c.owner, 'fortify') ? 1.4 : 1);
+    let hp = CITY.levels[c.level].hp * (this.has(c.owner, 'fortify') ? 1.4 : 1);
+    if (this.mode === 'domination' && c.capital) hp *= 2.5;
+    return hp;
   }
 
   // ------------------------------------------------------------------ creation
@@ -157,9 +159,10 @@ class Game {
       research: null, cd: 0, target: null, retargetT: 0, lastHit: -99, lastAttacker: -1, isCity: false,
       turretAngle: 0, seen: false, seenOwner: owner,
     };
-    this.markFootprint(b, true);
+    if (!def.mine) this.markFootprint(b, true);
     this.entities.set(b.id, b);
     this.buildings.push(b);
+    if (def.mine) return b;
     // push units out of the footprint
     for (const u of this.units) {
       if (u.air || u.dead) continue;
@@ -177,6 +180,7 @@ class Game {
       pathPending: false, dest: null, arrived: true, target: null, cd: 0, lastHit: -99, lastAttacker: -1,
       stuckT: 0, stuckN: 0, lastX: x, lastY: y, repathT: 0, retargetT: this.rng() * 0.4, air: def.move === 'air',
       kills: 0, bob: this.rng() * 6, aiTask: null, moving: false, fireT: -9,
+      naval: def.move === 'naval', cargo: def.cargo ? [] : null, healT: 0,
     };
     this.entities.set(u.id, u);
     this.units.push(u);
@@ -203,6 +207,8 @@ class Game {
     this.separate(dt);
     this.updateProjectiles(dt);
     this.updateStrikes(dt);
+    this.mineT = (this.mineT || 0) - dt;
+    if (this.mineT <= 0) { this.mineT = 0.2; this.updateMines(); }
     if (this.deadFlag) this.cleanup();
     if (this.terrDirty) this.computeTerritory();
     this.fogT -= dt;
@@ -215,7 +221,7 @@ class Game {
 
   cleanup() {
     this.deadFlag = false;
-    this.units = this.units.filter((u) => { if (u.dead) this.entities.delete(u.id); return !u.dead; });
+    this.units = this.units.filter((u) => { if (u.dead || u.boarded) this.entities.delete(u.id); return !u.dead && !u.boarded; });
     this.buildings = this.buildings.filter((b) => { if (b.dead) this.entities.delete(b.id); return !b.dead; });
   }
 
@@ -234,7 +240,10 @@ class Game {
         p._cities++;
         p._power += 150 + b.level * 120;
       } else if (b.built) {
-        if (b.def.onDeposit && this.terrOwner[b.ty * this.W + b.tx] === b.owner) p._x += b.def.xen;
+        if (b.def.incC || b.def.incX) {
+          const ok = !b.def.needsTerritory || this.terrOwner[b.ty * this.W + b.tx] === b.owner;
+          if (ok) { p._c += b.def.incC || 0; p._x += b.def.incX || 0; }
+        }
         if (b.def.popCap) p._pop += b.def.popCap;
         if (b.def.weapon) p._power += b.def.cost.c * 0.6;
       }
@@ -359,19 +368,45 @@ class Game {
       for (let x = tx; x < tx + def.size; x++) {
         if (x < 0 || y < 0 || x >= this.W || y >= this.H) return false;
         const i = y * this.W + x, t = TERRAIN[this.map.tiles[i]];
-        if (!t.land || t.ground <= 0 || this.blocked[i]) return false;
-        if (this.terrOwner[i] !== pid) return false;
-        const dep = this.depositAt[i] >= 0;
-        if (def.onDeposit ? !dep : dep) return false;
+        if (def.onWater) { if (t.land) return false; }
+        else if (!t.land || t.ground <= 0) return false;
+        if (this.blocked[i]) return false;
+        if (def.mine) { if (this.mineAt(x, y)) return false; continue; }
+        if (!def.onWater && this.terrOwner[i] !== pid) return false;
+        const dep = this.depositAt[i];
+        if (def.onDeposit) { if (dep < 0 || this.map.deposits[dep].kind !== def.onDeposit) return false; }
+        else if (dep >= 0) return false;
       }
     }
+    if (def.coastal) {
+      let coast = false;
+      for (let y = ty - 2; y <= ty + def.size + 1 && !coast; y++) for (let x = tx - 2; x <= tx + def.size + 1; x++) {
+        if (x < 0 || y < 0 || x >= this.W || y >= this.H) continue;
+        const t = this.map.tiles[y * this.W + x];
+        if (t === T.DEEP || t === T.SHALLOW) { coast = true; break; }
+      }
+      if (!coast) return false;
+    }
     return true;
+  }
+
+  mineAt(x, y) { return this.buildings.some((b) => !b.dead && b.def.mine && b.tx === x && b.ty === y); }
+
+  placeReason(type) {
+    const def = BUILDINGS[type];
+    if (def.onDeposit === 'xen') return 'Must be on a purple Xenite crystal inside your borders';
+    if (def.onDeposit === 'gold') return 'Must be on a gold deposit inside your borders';
+    if (def.onDeposit === 'sea') return 'Must be on an offshore deposit (dark rings on the water)';
+    if (def.mine === 'land') return 'Mines go on open land';
+    if (def.mine === 'sea') return 'Naval mines go on open water';
+    if (def.coastal) return 'Harbors must be on the coast, inside your borders';
+    return 'Cannot build there — must be open land inside your borders';
   }
 
   // ------------------------------------------------------------------ commands
   ownedUnits(pid, ids) {
     const out = [];
-    for (const id of ids) { const u = this.ent(id); if (u && !u.dead && u.kind === 'unit' && u.owner === pid) out.push(u); }
+    for (const id of ids) { const u = this.ent(id); if (u && !u.dead && !u.boarded && u.kind === 'unit' && u.owner === pid) out.push(u); }
     return out;
   }
 
@@ -435,13 +470,82 @@ class Game {
   cmdBuild(pid, ids, type, tx, ty) {
     const def = BUILDINGS[type];
     if (!def || !this.techOk(pid, type)) return { ok: false, reason: `Requires ${TECHS[def.tech].name}` };
-    if (!this.canPlace(pid, type, tx, ty)) return { ok: false, reason: def.onDeposit ? 'Must be built on a Xenite deposit in your territory' : 'Cannot build there (must be in your territory)' };
+    if (!this.canPlace(pid, type, tx, ty)) return { ok: false, reason: this.placeReason(type) };
     if (!this.canAfford(pid, def.cost)) return { ok: false, reason: 'Not enough resources' };
     this.pay(pid, def.cost);
     const b = this.placeBuilding(type, pid, tx, ty, false);
-    const engs = this.ownedUnits(pid, ids).filter((u) => u.def.builder);
+    const engs = this.ownedUnits(pid, ids).filter((u) => u.def.builder && u.def.builds.includes(type));
     for (const e of engs) this.assignBuild(e, b);
     return { ok: true, b };
+  }
+
+  // Build a line of walls (or any 1x1 building) along a list of tiles.
+  cmdBuildLine(pid, ids, type, tiles) {
+    let n = 0, first = null, reason = null;
+    for (const [tx, ty] of tiles) {
+      const r = this.cmdBuild(pid, n === 0 ? ids : [], type, tx, ty);
+      if (r.ok) { n++; if (!first) first = r.b; } else if (!reason) reason = r.reason;
+    }
+    return { ok: n > 0, n, reason, b: first };
+  }
+
+  cargoUsed(t) { return t.cargo.reduce((s, u) => s + u.def.pop, 0); }
+  canCarry(t, u) {
+    const c = t.def.cargo;
+    if (!c || u === t || u.air || u.naval || u.def.cargo) return false;
+    if (c.carries === 'inf' && u.def.armor !== 'inf') return false;
+    if (u.type === 'titan') return false;
+    return this.cargoUsed(t) + u.def.pop <= c.cap;
+  }
+
+  cmdBoard(pid, ids, tId) {
+    const t = this.ent(tId);
+    if (!t || t.dead || t.owner !== pid || !t.def.cargo) return 0;
+    let n = 0, used = this.cargoUsed(t);
+    for (const u of this.ownedUnits(pid, ids)) {
+      if (!this.canCarry(t, u) || used + u.def.pop > t.def.cargo.cap) continue;
+      used += u.def.pop; n++;
+      u.order = { type: 'board', target: t }; u.target = null;
+      this.requestPath(u, t.x, t.y);
+    }
+    return n;
+  }
+
+  loadUnit(t, u) {
+    if (!this.canCarry(t, u)) { this.setIdle(u); return false; }
+    t.cargo.push(u);
+    u.boarded = true; u.path = null; u.target = null; u.order = { type: 'idle', ax: u.x, ay: u.y };
+    this.deadFlag = true;
+    this.emit({ t: 'unitBoarded', u, t });
+    if (t.owner === this.humanId) this.emit({ t: 'sound', s: 'select' });
+    return true;
+  }
+
+  // Unload all cargo onto nearby land. Returns number unloaded.
+  cmdUnload(pid, ids) {
+    let total = 0;
+    for (const t of this.ownedUnits(pid, ids)) {
+      if (!t.cargo || !t.cargo.length) continue;
+      const cx = this.tileOf(t.x), cy = this.tileOf(t.y);
+      const spots = [];
+      for (let r = 0; r <= 3 && spots.length < t.cargo.length; r++) {
+        for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+          if (this.path.passable(cx + dx, cy + dy, 'ground', pid)) spots.push([cx + dx, cy + dy]);
+        }
+      }
+      if (!spots.length) continue;
+      const out = t.cargo.splice(0, t.cargo.length);
+      out.forEach((u, i) => {
+        const [sx, sy] = spots[i % spots.length];
+        u.boarded = false; u.dead = false;
+        u.x = (sx + 0.5) * TILE + (this.rng() - 0.5) * 12; u.y = (sy + 0.5) * TILE + (this.rng() - 0.5) * 12;
+        u.order = { type: 'idle', ax: u.x, ay: u.y }; u.path = null; u.pathPending = false; u.target = null;
+        this.entities.set(u.id, u); if (!this.units.includes(u)) this.units.push(u);
+        total++;
+      });
+    }
+    return total;
   }
 
   assignBuild(e, b) {
@@ -454,8 +558,9 @@ class Game {
     const b = this.ent(bId);
     if (!b || b.dead || (b.owner !== pid && !this.allied(b.owner, pid))) return false;
     if (b.built && b.hp >= b.maxHp) return false;
-    for (const e of this.ownedUnits(pid, ids)) if (e.def.builder) this.assignBuild(e, b);
-    return true;
+    let n = 0;
+    for (const e of this.ownedUnits(pid, ids)) if (e.def.builder && (b.built || e.def.builds.includes(b.type))) { this.assignBuild(e, b); n++; }
+    return n > 0;
   }
 
   cmdTrain(pid, bId, type) {
@@ -569,7 +674,7 @@ class Game {
     const d = u.dest;
     const sx = this.tileOf(u.x), sy = this.tileOf(u.y);
     const tx = Util.clamp(this.tileOf(d.x), 0, this.W - 1), ty = Util.clamp(this.tileOf(d.y), 0, this.H - 1);
-    const tp = this.path.find(sx, sy, tx, ty, u.def.move);
+    const tp = this.path.find(sx, sy, tx, ty, u.def.move, u.owner);
     if (!tp) { u.path = null; u.arrived = true; return; }
     const pts = tp.map(([x, y]) => ({ x: (x + 0.5) * TILE, y: (y + 0.5) * TILE }));
     const last = tp[tp.length - 1];
@@ -582,7 +687,7 @@ class Game {
     if (u.air) return 1;
     const i = Util.clamp(this.tileOf(u.y), 0, this.H - 1) * this.W + Util.clamp(this.tileOf(u.x), 0, this.W - 1);
     const t = TERRAIN[this.map.tiles[i]];
-    const s = u.def.move === 'hover' ? t.hover : t.ground;
+    const s = u.def.move === 'hover' ? t.hover : u.def.move === 'naval' ? (t.naval || 0.5) : t.ground;
     return Math.max(0.4, s) * (this.has(u.owner, 'logistics') ? 1.15 : 1);
   }
 
@@ -594,11 +699,25 @@ class Game {
     const step = u.def.speed * TILE * this.speedMult(u) * dt;
     if (d > 0.5) u.angle = Util.turnTo(u.angle, Math.atan2(dy, dx), dt * (u.air ? 5 : 7));
     u.moving = true;
+    const nx = d <= step ? wp.x : u.x + (dx / d) * step, ny = d <= step ? wp.y : u.y + (dy / d) * step;
+    if (!u.air) {
+      const ntx = this.tileOf(nx), nty = this.tileOf(ny);
+      if ((ntx !== this.tileOf(u.x) || nty !== this.tileOf(u.y)) && !this.path.passable(ntx, nty, u.def.move, u.owner)) {
+        const wall = this.entities.get(this.bldAt[nty * this.W + ntx]);
+        const w = u.def.weapon;
+        if (wall && wall.def.wall && this.hostile(u.owner, wall.owner) && w && w.ground && !w.navalOnly) {
+          u.target = wall; u.breaching = true;   // shoot through enemy walls
+        } else if (!u.pathPending) {
+          u.stuckT += dt * 2;
+        }
+        return;
+      }
+    }
     if (d <= step) {
       u.x = wp.x; u.y = wp.y; u.pathI++;
       if (u.pathI >= u.path.length) { u.arrived = true; u.path = null; }
     } else {
-      u.x += (dx / d) * step; u.y += (dy / d) * step;
+      u.x = nx; u.y = ny;
     }
     // stuck detection
     u.stuckT += dt;
@@ -628,7 +747,7 @@ class Game {
   }
 
   unstick(u) {
-    const p = this.path.nearestPassable(this.tileOf(u.x), this.tileOf(u.y), u.def.move, 6);
+    const p = this.path.nearestPassable(this.tileOf(u.x), this.tileOf(u.y), u.def.move, 6, undefined, undefined, u.owner);
     if (p) { u.x = (p[0] + 0.5) * TILE; u.y = (p[1] + 0.5) * TILE; }
   }
 
@@ -657,7 +776,7 @@ class Game {
       this.sepT = 0.5;
       for (const u of this.units) {
         if (u.dead || u.air) continue;
-        if (!this.path.passable(this.tileOf(u.x), this.tileOf(u.y), u.def.move)) this.unstick(u);
+        if (!this.path.passable(this.tileOf(u.x), this.tileOf(u.y), u.def.move, u.owner)) this.unstick(u);
       }
     }
   }
@@ -665,11 +784,22 @@ class Game {
   shift(u, dx, dy) {
     const nx = u.x + dx, ny = u.y + dy;
     if (u.air) { u.x = Util.clamp(nx, 0, this.W * TILE - 1); u.y = Util.clamp(ny, 0, this.H * TILE - 1); return; }
-    if (this.path.passable(this.tileOf(nx), this.tileOf(ny), u.def.move)) { u.x = nx; u.y = ny; }
+    if (this.path.passable(this.tileOf(nx), this.tileOf(ny), u.def.move, u.owner)) { u.x = nx; u.y = ny; }
   }
 
   // ------------------------------------------------------------------ combat helpers
-  canHit(w, t) { return t.kind === 'unit' && t.air ? w.air : w.ground; }
+  canHit(w, t) {
+    if (t.kind === 'unit' && t.air) return w.air;
+    if (w.navalOnly) return t.kind === 'building' || t.naval;
+    return w.ground;
+  }
+
+  // stealth units (submarines) are only targetable up close or by detectors
+  detected(t, s) {
+    if (!t.def.stealth) return true;
+    const r = (s.def && s.def.detector ? 8 : 3.5) * TILE;
+    return Math.hypot(t.x - s.x, t.y - s.y) <= r;
+  }
 
   canTarget(shooterOwner, w, t) {
     return !t.dead && t.owner >= 0 && this.hostile(shooterOwner, t.owner) && this.canHit(w, t);
@@ -696,6 +826,8 @@ class Game {
     let best = null, bs = Infinity;
     for (const t of q) {
       if (t === s || !this.canTarget(s.owner, w, t)) continue;
+      if (t.kind === 'building' && (t.def.mine || t.def.wall)) continue;
+      if (t.def.stealth && !this.detected(t, s)) continue;
       const d = this.edgeDist(s.x, s.y, t);
       if (d > radius) continue;
       if (w.minRange && d < w.minRange * TILE) continue;
@@ -710,6 +842,7 @@ class Game {
 
   cityCapturableBy(c, pid) {
     if (!c.isCity || c.owner === pid || pid < 0) return false;
+    if (this.mode === 'domination' && c.capital) return false; // Cores must be destroyed, not captured
     return c.owner < 0 || (this.hostile(pid, c.owner) && c.hp <= c.maxHp * 0.25);
   }
 
@@ -721,7 +854,7 @@ class Game {
     const muzzle = s.kind === 'unit' ? s.radius * 0.9 : 10;
     const ang = Math.atan2(t.y - s.y, t.x - s.x);
     const mx = s.x + Math.cos(ang) * muzzle, my = s.y + Math.sin(ang) * muzzle;
-    this.emit({ t: 'sound', s: w.proj, x: s.x, y: s.y });
+    this.emit({ t: 'sound', s: w.sound || w.proj, x: s.x, y: s.y });
     if (w.proj === 'bullet') {
       const sp = t.radius * 0.6;
       this.emit({ t: 'fx', fx: 'tracer', x1: mx, y1: my, x2: t.x + (this.rng() - 0.5) * sp, y2: t.y + (this.rng() - 0.5) * sp, owner: s.owner, a1: !!s.air, a2: t.kind === 'unit' && t.air });
@@ -793,9 +926,21 @@ class Game {
       else this.throttledNote('atk' + rx + ',' + ry, 25, t.owner, t.kind === 'unit' ? 'Our forces are under attack!' : `Our ${t.def.name} is under attack!`, 'warn', { x: t.x, y: t.y });
     }
     if (t.hp <= 0) {
-      if (t.isCity) t.hp = 0;
-      else this.kill(t, att, src);
+      if (t.isCity) {
+        t.hp = 0;
+        if (this.mode === 'domination' && t.capital && att >= 0 && t.owner >= 0 && this.hostile(att, t.owner)) this.destroyCore(t, att);
+      } else this.kill(t, att, src);
     }
+  }
+
+  destroyCore(c, att) {
+    const loser = c.owner;
+    this.emit({ t: 'fx', fx: 'explosion', x: c.x, y: c.y, size: 4, owner: loser });
+    this.emit({ t: 'fx', fx: 'rubble', x: c.x, y: c.y, size: 3 });
+    this.emit({ t: 'sound', s: 'orbitalBoom', x: c.x, y: c.y });
+    this.note(-1, `${this.players[att].name} destroyed the Core of ${this.players[loser].name}!`, loser === this.humanId ? 'bad' : att === this.humanId ? 'good' : 'info', { x: c.x, y: c.y }, true);
+    this.players[att].stats.captured++;
+    this.surrender(loser);
   }
 
   kill(e, killer, src) {
@@ -808,11 +953,13 @@ class Game {
       p.stats.losses++;
       if (killer >= 0) this.players[killer].stats.kills++;
       if (src && src.kind === 'unit') src.kills = (src.kills || 0) + 1;
+      if (e.cargo) for (const c of e.cargo) { c.dead = true; p.popUnits -= c.def.pop; p.stats.losses++; if (killer >= 0) this.players[killer].stats.kills++; }
+      if (e.cargo && e.cargo.length && e.owner === this.humanId) this.note(this.humanId, `Our ${e.def.name} was destroyed with ${e.cargo.length} units aboard!`, 'bad', { x: e.x, y: e.y });
       const big = e.def.armor === 'heavy' || e.air;
       this.emit({ t: 'fx', fx: e.def.armor === 'inf' ? 'death' : 'explosion', x: e.x, y: e.y, size: big ? 1.6 : 1, owner: e.owner, air: e.air });
       if (e.def.armor !== 'inf') this.emit({ t: 'sound', s: big ? 'bigboom' : 'boom', x: e.x, y: e.y });
     } else {
-      this.markFootprint(e, false);
+      if (!e.def.mine) this.markFootprint(e, false);
       for (const q of e.queue) { p.popQueued -= UNITS[q.type].pop; }
       e.queue = [];
       if (e.research) { p.researching.delete(e.research.key); e.research = null; }
@@ -829,13 +976,23 @@ class Game {
     const def = u.def, w = def.weapon;
     if (u.cd > 0) u.cd -= dt;
     if (u.hp < u.maxHp && this.time - u.lastHit > 6 && this.has(u.owner, 'nanite')) u.hp = Math.min(u.maxHp, u.hp + u.maxHp * 0.02 * dt);
-    if (u.target && (u.target.dead || !w || !this.canTarget(u.owner, w, u.target))) u.target = null;
+    if (u.target && (u.target.dead || !w || !this.canTarget(u.owner, w, u.target))) { u.target = null; if (u.breaching) { u.breaching = false; if (u.dest) this.requestPath(u, u.dest.x, u.dest.y); } }
+    if (def.heal) this.medicHeal(u, dt);
     const o = u.order;
+    if (u.breaching && u.target && o.type !== 'attack') { this.engage(u, dt, false); if (!u.target) u.breaching = false; return; }
     switch (o.type) {
       case 'move':
         this.moveAlong(u, dt);
         if (u.arrived && !u.pathPending) this.setIdle(u);
         break;
+      case 'board': {
+        const t = o.target;
+        if (!t || t.dead || !this.canCarry(t, u)) { this.setIdle(u); break; }
+        const reach = (t.radius + u.radius) + (t.naval ? TILE * 1.4 : TILE * 0.5);
+        if (Math.hypot(t.x - u.x, t.y - u.y) <= reach) this.loadUnit(t, u);
+        else this.chaseTo(u, t.x, t.y, dt);
+        break;
+      }
       case 'amove':
         if (w) this.acquire(u, w, def.sight * TILE, dt);
         if (u.target) this.engage(u, dt, true);
@@ -873,6 +1030,24 @@ class Game {
       }
     }
     if (u.air) u.bob += dt;
+  }
+
+  medicHeal(u, dt) {
+    u.healT -= dt;
+    if (u.healT > 0) return;
+    u.healT = 0.5;
+    const h = u.def.heal, q = this._q2;
+    this.hash.query(u.x, u.y, h.range * TILE, q);
+    let best = null, bk = 1;
+    for (const o of q) {
+      if (o.kind !== 'unit' || o.dead || o === u || !this.allied(o.owner, u.owner) || o.air) continue;
+      if (h.inf && o.def.armor !== 'inf') continue;
+      const k = o.hp / o.maxHp;
+      if (k < bk) { bk = k; best = o; }
+    }
+    if (!best) return;
+    best.hp = Math.min(best.maxHp, best.hp + h.rate * 0.5);
+    this.emit({ t: 'fx', fx: 'heal', x: best.x, y: best.y });
   }
 
   acquire(u, w, radius, dt) {
@@ -926,7 +1101,7 @@ class Game {
     const repair = u.order.type === 'repair';
     if (!b || b.dead || (b.owner !== u.owner && !this.allied(b.owner, u.owner)) || (repair && b.hp >= b.maxHp) || (!repair && b.built)) {
       // automatically help with nearby unfinished construction
-      const next = this.buildings.find((o) => !o.dead && o.owner === u.owner && !o.built && Math.hypot(o.x - u.x, o.y - u.y) < 8 * TILE);
+      const next = this.buildings.find((o) => !o.dead && o.owner === u.owner && !o.built && u.def.builds.includes(o.type) && Math.hypot(o.x - u.x, o.y - u.y) < 8 * TILE);
       if (next && !repair) { this.assignBuild(u, next); return; }
       this.setIdle(u);
       return;
@@ -951,7 +1126,7 @@ class Game {
     b.built = true; b.progress = 1;
     const p = this.players[b.owner];
     p.stats.built++;
-    if (b.owner === this.humanId) {
+    if (b.owner === this.humanId && !b.def.wall && !b.def.mine) {
       this.note(this.humanId, `${b.def.name} complete.`, 'good', { x: b.x, y: b.y });
       this.emit({ t: 'sound', s: 'complete' });
     }
@@ -963,7 +1138,28 @@ class Game {
     if (!b.built) return;
     const owner = b.owner;
     if (b.isCity) { this.updateCity(b, dt); if (owner < 0) return; }
-    else if (b.hp < b.maxHp && this.time - b.lastHit > 8 && this.has(owner, 'nanite')) b.hp = Math.min(b.maxHp, b.hp + b.maxHp * 0.01 * dt);
+    else {
+      if (b.hp < b.maxHp && this.time - b.lastHit > 8 && this.has(owner, 'nanite')) b.hp = Math.min(b.maxHp, b.hp + b.maxHp * 0.01 * dt);
+      // structures below half health catch fire and keep burning until repaired
+      b.burning = !b.def.mine && b.hp < b.maxHp * 0.5;
+      if (b.burning) {
+        b.hp -= b.maxHp * 0.006 * dt;
+        if (b.hp <= 0) { this.kill(b, b.lastAttacker, null); return; }
+      }
+      if (b.def.healAura) {
+        b.healT = (b.healT || 0) - dt;
+        if (b.healT <= 0) {
+          b.healT = 1;
+          const q = this._q2, a = b.def.healAura;
+          this.hash.query(b.x, b.y, a.range * TILE, q);
+          for (const o of q) {
+            if (o.kind !== 'unit' || o.dead || !this.allied(o.owner, owner) || o.hp >= o.maxHp) continue;
+            o.hp = Math.min(o.maxHp, o.hp + o.maxHp * a.rate * (o.def.armor === 'inf' ? 2 : 1));
+            if (this.rng() < 0.5) this.emit({ t: 'fx', fx: 'heal', x: o.x, y: o.y });
+          }
+        }
+      }
+    }
     // production
     if (b.queue.length && !(b.isCity && b.upgrade)) {
       const q = b.queue[0];
@@ -1006,7 +1202,7 @@ class Game {
       for (let r = 1; r <= 3 && !ring.length; r++) {
         for (let ty = b.ty - r; ty < b.ty + b.size + r; ty++) for (let tx = b.tx - r; tx < b.tx + b.size + r; tx++) {
           const edge = tx === b.tx - r || ty === b.ty - r || tx === b.tx + b.size + r - 1 || ty === b.ty + b.size + r - 1;
-          if (edge && this.path.passable(tx, ty, def.move)) ring.push([tx, ty]);
+          if (edge && this.path.passable(tx, ty, def.move, b.owner)) ring.push([tx, ty]);
         }
       }
       if (ring.length) {
@@ -1024,6 +1220,22 @@ class Game {
     }
     if (b.owner === this.humanId) this.emit({ t: 'sound', s: 'ready' });
     this.emit({ t: 'unitSpawned', u, b });
+  }
+
+  updateMines() {
+    const q = this._q2;
+    for (const m of this.buildings) {
+      if (m.dead || !m.def.mine || !m.built) continue;
+      this.hash.query(m.x, m.y, TILE * 0.9, q);
+      const hit = q.find((u) => u.kind === 'unit' && !u.dead && !u.air && this.hostile(m.owner, u.owner) &&
+        (m.def.mine === 'sea' ? u.naval : !u.naval && u.def.armor !== 'inf') && Math.hypot(u.x - m.x, u.y - m.y) < TILE * 0.9);
+      if (!hit) continue;
+      this.splashDamage(m.x, m.y, TILE * 1.3, m.def.mineDmg, 'mine', m.owner, m, false);
+      this.emit({ t: 'fx', fx: 'explosion', x: m.x, y: m.y, size: 1.6, owner: m.owner });
+      this.emit({ t: 'sound', s: 'bigboom', x: m.x, y: m.y });
+      if (hit.owner === this.humanId) this.throttledNote('mine' + m.id, 5, hit.owner, 'One of our units hit a mine!', 'bad', { x: m.x, y: m.y });
+      this.kill(m, -1, null);
+    }
   }
 
   completeTech(pid, key) {

@@ -20,6 +20,7 @@ Open `index.html` in a modern browser with WebGL. There's no build step, no inst
 | Mode | Goal |
 |---|---|
 | **Conquest** | Capture every rival city. The last nation, or the last alliance, standing wins. |
+| **Domination** | Every capital is an armored **Core**. Destroy a rival's Core and their whole nation falls. |
 | **Territory** | Your coalition must control a share of the land (40–75%) and hold it for 60 seconds. |
 | **Fog of War** | Conquest, but you only see what your units, buildings and allies see. |
 
@@ -28,23 +29,47 @@ Open `index.html` in a modern browser with WebGL. There's no build step, no inst
 - **Cities** generate Credits, support population and claim territory. You can grow them to level 5 for more income, a bigger radius, more HP and defensive guns.
 - **Villages** (grey) are neutral. Walk ground units next to one to capture it. Engineers capture twice as fast.
 - **Enemy cities** must first be bombarded below 25% HP. Then infantry can walk in and capture them.
-- **Territory**: you can only build inside your borders. Xenite Extractors only produce while their deposit is inside your territory.
-- **Resources**: Credits come from cities and from trade with your treaty partners. Xenite comes from extractors, plus a trickle from cities.
+- **Territory**: you can only build inside your borders (except mines and offshore rigs).
+- **Economy**:
+  - **Credits** come from cities, Farms, Gold Mines (on gold deposits) and trade with your treaty partners.
+  - **Xenite** comes from Extractors on purple crystals, Offshore Oil Rigs at sea, and a trickle from cities.
+- **Walls & Gates**:
+  - Engineers drag to build lines of walls.
+  - Gates let only you and your allies through.
+  - Enemies shoot their way through walls that block their path.
+- **Fire**: buildings below half health catch fire and keep burning until an Engineer repairs them.
+- **Mines**: Anti-Tank Mines and Naval Mines are invisible to enemies and explode under enemy vehicles or ships.
+- **Healing**: Medics heal nearby infantry, and Hospitals heal every unit around them.
+- **Transports**:
+  - The Transporter (APC), Transport Helicopter and Barge carry troops.
+  - Right-click one with units selected to board, and press `G` to unload.
+- **Naval**:
+  - Build a **Harbor** on the coast.
+  - Builder Boats claim offshore oil.
+  - Submarines are stealthy; enemies only see them up close, and Destroyers spot them from further away.
 - **Diplomacy** (F3) covers War, Neutral, Peace and Alliance:
   - Every peace treaty or alliance adds +0.6 credits/s of trade income.
   - Allies share vision and win together.
   - Breaking a treaty lowers every nation's opinion of you.
-  - AI nations remember damage, captured cities and tributes, and propose treaties or declare war based on their opinion and relative strength.
-- **Research** (F2) has a 14-technology tree over 4 tiers. It unlocks rockets, tanks, artillery, drones, exo-troopers, plasma weapons, hover tanks, gunships, nanite repair, Titan Walkers and Orbital Strikes.
+  - AI nations remember damage, captured cities and tributes.
+- **Research** (F2) has a 15-technology tree over 4 tiers.
 
-## Units
+## Units (24)
 
-| Infantry (Barracks) | Vehicles (War Factory) | Aircraft (Hangar) |
+| Infantry (Barracks / Hospital) | Vehicles (War Factory) | Aircraft (Hangar) | Ships (Harbor) |
+|---|---|---|---|
+| Rifleman, Scout, Gunner, Rocket Trooper, Sniper, Exo Trooper, Medic | Recon Buggy, Light Tank, Transporter, Battle Tank, Missile Truck, Artillery, Hover Tank, Titan Walker | Strike Drone, Transport Helicopter, Gunship | Builder Boat, Speedboat, Barge, Destroyer, Submarine |
+
+Engineers are trained at cities. Weapon types (bullet, sniper, rocket, cannon, shell, plasma, naval gun, torpedo) deal
+different damage against infantry, light, heavy, air and structure armor.
+
+## Buildings (20)
+
+| Base | Economy | Defense |
 |---|---|---|
-| Rifleman, Rocket Trooper, Exo Trooper | Recon Buggy, Battle Tank, Artillery, Hover Tank, Titan Walker | Strike Drone, Gunship |
+| Barracks, War Factory, Hangar, Harbor, Hospital, Research Lab, Supply Depot, Radar Array | Farm, Xenite Extractor, Gold Mine, Offshore Oil Rig | Wall, Gate, Defense Turret, Cannon Turret, Missile Defense, Plasma Spire, Anti-Tank Mine, Naval Mine |
 
-Engineers are trained at cities. Weapon types (bullet, rocket, cannon, shell, plasma) deal different damage
-against infantry, light, heavy, air and structure armor.
+Cities can't be built; you capture villages and grow them.
 
 ## Maps
 
@@ -74,6 +99,7 @@ The procedural terrain styles are Continents, Lakes, Highlands and Islands.
 | Mouse wheel | Zoom |
 | `[` `]`, PgUp/PgDn, Shift+middle-drag | Rotate the camera (`Backspace` resets) |
 | `Space` / `H` / `Tab` | Last alert / capital / select army |
+| `G` | Unload a selected transport |
 | `F2` / `F3` / `F10` / `P` | Research / Diplomacy / Menu / Pause |
 
 ## Code layout
@@ -111,4 +137,3 @@ The arguments are `minutes players map mode seed`. Use `random` or a preset id f
 
 - Online multiplayer (the simulation is already separate from rendering and input)
 - Save / load
-- Naval units

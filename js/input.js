@@ -33,7 +33,7 @@ class Input {
     if (!g) return out;
     for (const id of this.sel) {
       const e = g.ent(id);
-      if (!e || e.dead) { this.sel.delete(id); continue; }
+      if (!e || e.dead || e.boarded) { this.sel.delete(id); continue; }
       if (e.owner !== g.humanId && e.kind === 'unit' && !this.r.tileVisible(e.x, e.y)) { this.sel.delete(id); continue; }
       out.push(e);
     }
@@ -52,8 +52,8 @@ class Input {
     UI.resetCard();
   }
   startPlacement(type) {
-    if (!this.ownSel().some((e) => e.kind === 'unit' && e.def.builder)) return;
-    this.mode = 'place'; this.placeType = type;
+    if (!this.ownSel().some((e) => e.kind === 'unit' && e.def.builder && e.def.builds.includes(type))) return;
+    this.mode = 'place'; this.placeType = type; this.lineStart = null;
     UI.resetCard();
   }
   startOrbital() {
@@ -103,6 +103,10 @@ class Input {
     m.down = true; m.btn = e.button; m.ssx = e.clientX; m.ssy = e.clientY; m.drag = false;
     m.lx = e.clientX; m.ly = e.clientY;
     if (e.button === 1) e.preventDefault();
+    if (e.button === 0 && this.mode === 'place' && this.placeType && BUILDINGS[this.placeType].line) {
+      const w0 = this.r.screenToWorld(e.clientX, e.clientY);
+      this.lineStart = [Math.floor(w0.x / TILE), Math.floor(w0.y / TILE)];
+    }
     const w = this.r.screenToWorld(e.clientX, e.clientY);
     if (e.button === 2) {
       if (this.mode) { this.setMode(null); m.down = false; return; }
@@ -192,10 +196,14 @@ class Input {
     } else if (this.mode === 'place') {
       const pl = this.placement;
       if (!pl) return;
-      const engs = own.filter((u) => u.kind === 'unit' && u.def.builder).map((u) => u.id);
-      const r = g.cmdBuild(me, engs, this.placeType, pl.tx, pl.ty);
-      if (!r.ok) { UI.flashHint(r.reason); Sound.play('error'); return; }
+      const engs = own.filter((u) => u.kind === 'unit' && u.def.builder && u.def.builds.includes(this.placeType)).map((u) => u.id);
+      const r = pl.tiles && pl.tiles.length > 1
+        ? g.cmdBuildLine(me, engs, this.placeType, pl.tiles.filter((t) => t[2]).map((t) => [t[0], t[1]]))
+        : g.cmdBuild(me, engs, this.placeType, pl.tx, pl.ty);
+      this.lineStart = null;
+      if (!r.ok) { UI.flashHint(r.reason || 'Cannot build there'); Sound.play('error'); return; }
       Sound.play('build');
+      if (r.n > 1) UI.flashHint(`Placed ${r.n} ${BUILDINGS[this.placeType].name}s`, 1.5);
       if (!shift) this.setMode(null);
     } else if (this.mode === 'repair') {
       const t = this.pickAt(sx, sy);
@@ -226,6 +234,12 @@ class Input {
             if (g.dip.declareWar(me, t.owner)) g.cmdAttack(me, ids, t.id);
           }, 'Declare War');
         }
+        return;
+      }
+      if (t && t.kind === 'unit' && t.owner === me && t.def.cargo && units.some((u) => u !== t && g.canCarry(t, u))) {
+        const n = g.cmdBoard(me, ids.filter((id) => id !== t.id), t.id);
+        if (n) { this.r.addMoveMark(t.x, t.y, false); Sound.play('move'); UI.flashHint(`${n} unit${n > 1 ? 's' : ''} boarding the ${t.def.name}`, 1.5); }
+        else { UI.flashHint('Not enough room aboard'); Sound.play('error'); }
         return;
       }
       const engs = units.filter((u) => u.def.builder);
@@ -334,19 +348,43 @@ class Input {
     m.wx = w.x; m.wy = w.y;
     this.hover = m.inside ? this.pickAt(m.sx, m.sy) : null;
     if (this.mode === 'place' && this.placeType) {
-      if (!this.ownSel().some((e) => e.kind === 'unit' && e.def.builder)) this.setMode(null);
+      if (!this.ownSel().some((e) => e.kind === 'unit' && e.def.builder && e.def.builds.includes(this.placeType))) this.setMode(null);
       else {
         const def = BUILDINGS[this.placeType];
         const tx = def.size === 1 ? Math.floor(w.x / TILE) : Math.round(w.x / TILE - def.size / 2);
         const ty = def.size === 1 ? Math.floor(w.y / TILE) : Math.round(w.y / TILE - def.size / 2);
         this.placement = { type: this.placeType, tx, ty, valid: g.canPlace(g.humanId, this.placeType, tx, ty) };
+        if (def.line && m.down && this.lineStart) {
+          const [sx, sy] = this.lineStart, horiz = Math.abs(tx - sx) >= Math.abs(ty - sy);
+          const n = Math.min(40, horiz ? Math.abs(tx - sx) : Math.abs(ty - sy));
+          const dir = horiz ? Math.sign(tx - sx) : Math.sign(ty - sy);
+          const tiles = [];
+          for (let k = 0; k <= n; k++) {
+            const x = horiz ? sx + dir * k : sx, y = horiz ? sy : sy + dir * k;
+            tiles.push([x, y, g.canPlace(g.humanId, this.placeType, x, y)]);
+          }
+          this.placement.tiles = tiles;
+          this.placement.cost = tiles.filter((t) => t[2]).length * def.cost.c;
+        }
       }
     }
-    const hints = { amove: 'Attack-move: left-click where to go — units fight anything on the way.', repair: 'Repair: click a damaged or unfinished friendly building.', orbital: 'Orbital Strike: click the target area.', place: this.placeType ? `Place ${BUILDINGS[this.placeType].name}${BUILDINGS[this.placeType].onDeposit ? ' on a Xenite deposit' : ''} inside your territory (Shift = place several)` : '' };
+    const hints = { amove: 'Attack-move: left-click where to go — units fight anything on the way.', repair: 'Repair: click a damaged or unfinished friendly building.', orbital: 'Orbital Strike: click the target area.', place: this.placeType ? this.placeHint() : '' };
     UI.setHint(this.mode ? hints[this.mode] : null);
     this.canvas.style.cursor = this.mode === 'amove' || this.mode === 'orbital' ? 'crosshair' : this.hover && this.hover.owner >= 0 && g.humanId >= 0 && g.hostile(g.humanId, this.hover.owner) && this.ownSel().some((u) => u.kind === 'unit') ? 'crosshair' : 'default';
     const vr = r.viewRect();
     Sound.setListener(vr.x, vr.y, Math.min(vr.w, 4000), Math.min(vr.h, 3000));
+  }
+
+  placeHint() {
+    const def = BUILDINGS[this.placeType], pl = this.placement;
+    if (def.line) return pl && pl.tiles ? `${pl.tiles.filter((t) => t[2]).length} walls · ${pl.cost} credits — release to build` : 'Click and drag to draw a line of walls inside your borders';
+    if (def.onDeposit === 'xen') return `Place the ${def.name} on a purple crystal inside your borders`;
+    if (def.onDeposit === 'gold') return 'Place the Gold Mine on a gold deposit inside your borders';
+    if (def.onDeposit === 'sea') return 'Place the Oil Rig on an orange ring out at sea';
+    if (def.mine === 'land') return 'Place the mine on open land — enemies won\'t see it';
+    if (def.mine === 'sea') return 'Place the naval mine on open water';
+    if (def.coastal) return 'Place the Harbor on the coast inside your borders (Shift = several)';
+    return `Place the ${def.name} inside your borders (Shift = place several)`;
   }
 
   uiState() {

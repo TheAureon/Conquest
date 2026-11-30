@@ -378,11 +378,12 @@ class Renderer {
 
   buildDeposits() {
     const g = this.game;
-    const geo = Models.depositModel();
+    const geos = { xen: Models.depositModel('xen'), gold: Models.depositModel('gold'), sea: Models.depositModel('sea') };
     this.depMeshes = g.map.deposits.map((d, i) => {
-      const mesh = new THREE.Mesh(geo, this.matGlow);
+      const mesh = new THREE.Mesh(geos[d.kind] || geos.xen, this.matGlow);
       mesh.userData.shared = true;
-      mesh.position.set(d.x + 0.5, this.groundAt(d.x + 0.5, d.y + 0.5), d.y + 0.5);
+      mesh.userData.sea = d.kind === 'sea';
+      mesh.position.set(d.x + 0.5, d.kind === 'sea' ? -0.1 : this.groundAt(d.x + 0.5, d.y + 0.5), d.y + 0.5);
       mesh.rotation.y = i * 1.7;
       this.world.add(mesh);
       return mesh;
@@ -428,6 +429,24 @@ class Renderer {
     this.borderMesh = new THREE.Mesh(geo, this.matBorder);
     this.borderMesh.renderOrder = 2;
     this.world.add(this.borderMesh);
+  }
+
+  isFriendly(owner) {
+    const g = this.game;
+    if (g.humanId < 0 || g.humanDefeated) return true;
+    return owner >= 0 && g.allied(owner, g.humanId);
+  }
+
+  // enemy submarines show only when one of our units/buildings is close (destroyers see further)
+  subVisible(u) {
+    if (this.isFriendly(u.owner)) return true;
+    const g = this.game;
+    for (const o of g.units) {
+      if (o.dead || !this.isFriendly(o.owner)) continue;
+      const r = (o.def.detector ? 8 : 3.5) * TILE;
+      if (Math.abs(o.x - u.x) < r && Math.abs(o.y - u.y) < r && Math.hypot(o.x - u.x, o.y - u.y) < r) return true;
+    }
+    return false;
   }
 
   fogActive() { const g = this.game; return g.fogOn && g.humanId >= 0 && !g.humanDefeated; }
@@ -518,6 +537,7 @@ class Renderer {
       if (u.dead) continue;
       const x = u.x / TILE, z = u.y / TILE;
       if (!near(x, z) || !this.tileVisible(u.x, u.y)) continue;
+      if (u.def.stealth && !this.subVisible(u)) continue;
       seen.add(u.id);
       const mk = this.entityModel(u, u.owner);
       let r = this.ents.get(u.id);
@@ -526,6 +546,7 @@ class Renderer {
       let y = this.surfaceAt(x, z);
       if (u.air) y = Math.max(y, 0) + 2.0 + Math.sin(u.bob * 2) * 0.08;
       else if (u.def.move === 'hover') y = Math.max(y, -0.12) + 0.12 + Math.sin(t * 3 + u.bob) * 0.03;
+      else if (u.naval) y = (u.def.stealth ? -0.22 : -0.14) + Math.sin(t * 2 + u.bob) * 0.025;
       gr.position.set(x, y, z);
       gr.rotation.y = -u.angle;
       if (r.parts.turret) r.parts.turret.rotation.y = -((u.def.turret ? u.tAngle : u.angle) - u.angle);
@@ -541,6 +562,7 @@ class Renderer {
       if (!near(x, z)) continue;
       const vis = this.tileVisible(b.x, b.y);
       if (!vis && !(b.seen && this.tileExplored(b.x, b.y))) continue;
+      if (b.def.mine && !this.isFriendly(b.owner)) continue;
       seen.add(b.id);
       const owner = vis ? b.owner : b.seenOwner;
       const level = b.isCity ? (vis ? b.level : (b.seenLevel || b.level)) : 0;
@@ -548,7 +570,12 @@ class Renderer {
       let r = this.ents.get(b.id);
       if (!r || r.key !== mk.key) r = this.replaceEnt(b.id, mk, true);
       const gr = r.group;
-      if (!r.placed) { gr.position.set(x, this.groundAt(x, z), z); r.placed = true; }
+      if (!r.placed) { gr.position.set(x, b.def.onWater ? -0.12 : this.groundAt(x, z), z); r.placed = true; }
+      if (b.burning && vis && Math.random() < 0.5 && this.particles.length < 4500) {
+        const fx = x + (Math.random() - 0.5) * b.size * 0.7, fz = z + (Math.random() - 0.5) * b.size * 0.7, fy = gr.position.y + 0.4 + Math.random() * 0.3;
+        this.particles.push({ x: fx, y: fy, z: fz, vx: 0, vy: 0.6 + Math.random() * 0.5, vz: 0, life: 0.6, max: 0.6, size: 0.25 + Math.random() * 0.2, c: Math.random() < 0.5 ? [1, 0.45, 0.1] : [1, 0.75, 0.2], glow: true, grow: -0.5 });
+        if (Math.random() < 0.4) this.particles.push({ x: fx, y: fy + 0.3, z: fz, vx: 0.1, vy: 0.5, vz: 0, life: 1.6, max: 1.6, size: 0.35, c: [0.15, 0.15, 0.15], alpha: 0.5, grow: 1.5 });
+      }
       const built = b.built;
       if (r.built !== built) {
         r.built = built;
@@ -580,7 +607,7 @@ class Renderer {
       g.map.deposits.forEach((d, i) => {
         const m = this.depMeshes[i];
         m.visible = !g.blocked[d.y * g.W + d.x];
-        if (m.visible) m.position.y = this.groundAt(d.x + 0.5, d.y + 0.5) + Math.sin(t * 1.5 + i) * 0.03;
+        if (m.visible) m.position.y = (m.userData.sea ? -0.1 : this.groundAt(d.x + 0.5, d.y + 0.5)) + Math.sin(t * 1.5 + i) * 0.03;
       });
     }
     // selection rings
@@ -659,6 +686,11 @@ class Renderer {
         const x = X(e.x), z = X(e.y), y = gz(x, z, e.air);
         add({ x, y, z, vx: 0, vy: 0, vz: 0, life: 0.3, max: 0.3, size: 0.8, c: [0.55, 0.95, 1], glow: true, grow: 1.5 });
         for (let i = 0; i < 7; i++) { const a = Math.random() * 6.28; add({ x, y, z, vx: Math.cos(a) * 2.5, vy: Math.random() * 2, vz: Math.sin(a) * 2.5, life: 0.35, max: 0.35, size: 0.12, c: [0.8, 1, 1], glow: true, drag: 4 }); }
+        break;
+      }
+      case 'heal': {
+        const x = X(e.x), z = X(e.y), y = this.surfaceAt(x, z) + 0.35;
+        add({ x: x + (Math.random() - 0.5) * 0.2, y, z: z + (Math.random() - 0.5) * 0.2, vx: 0, vy: 0.7, vz: 0, life: 0.7, max: 0.7, size: 0.16, c: [0.35, 1, 0.5], glow: true });
         break;
       }
       case 'spark': {
@@ -804,6 +836,7 @@ class Renderer {
           push(x, y, z, c, 0.55, 0.9); push(x, y, z, [1, 1, 1], 0.2, 1);
         } else if (pr.kind === 'shell') { push(x, y, z, [1, 0.85, 0.45], 0.3, 1); }
         else if (pr.kind === 'rocket') { push(x, y, z, [1, 0.7, 0.3], 0.3, 1); }
+        else if (pr.kind === 'torpedo') { push(x, -0.1, z, [0.7, 0.9, 1], 0.28, 0.8); }
         else push(x, y, z, [1, 0.95, 0.7], 0.22, 1);
       }
     });
@@ -847,7 +880,7 @@ class Renderer {
   updateGhost(ui) {
     const g = this.game;
     const pl = ui.placement;
-    if (!pl) { if (this.ghost) this.ghost.visible = false; return; }
+    if (!pl) { if (this.ghost) this.ghost.visible = false; for (const gm of this.lineGhosts || []) gm.visible = false; return; }
     const key = pl.type + (pl.valid ? 1 : 0);
     if (this.ghostKey !== pl.type) {
       if (this.ghost) this.scene.remove(this.ghost);
@@ -869,9 +902,24 @@ class Renderer {
       this.ghost = grp; this.ghostKey = pl.type;
     }
     const sz = BUILDINGS[pl.type].size;
+    // wall lines: extra ghost blocks along the dragged line
+    this.lineGhosts = this.lineGhosts || [];
+    const tiles = pl.tiles || [];
+    for (let i = 0; i < Math.max(tiles.length, this.lineGhosts.length); i++) {
+      let gm = this.lineGhosts[i];
+      if (i >= tiles.length) { if (gm) gm.visible = false; continue; }
+      if (!gm) {
+        gm = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.6, 0.96), new THREE.MeshBasicMaterial({ color: '#50ff78', transparent: true, opacity: 0.4, depthWrite: false }));
+        this.scene.add(gm); this.lineGhosts.push(gm);
+      }
+      const [lx, ly, ok] = tiles[i];
+      gm.visible = true; gm.position.set(lx + 0.5, Math.max(0, this.groundAt(lx + 0.5, ly + 0.5)) + 0.3, ly + 0.5);
+      gm.material.color.set(ok ? '#50ff78' : '#ff4040');
+    }
+    if (tiles.length) { this.ghost.visible = false; return; }
     const x = pl.tx + sz / 2, z = pl.ty + sz / 2;
     this.ghost.visible = true;
-    this.ghost.position.set(x, Math.max(0, this.groundAt(x, z)), z);
+    this.ghost.position.set(x, BUILDINGS[pl.type].onWater ? -0.12 : Math.max(0, this.groundAt(x, z)), z);
     this.ghost.userData.foot.material.color.set(pl.valid ? '#50ff78' : '#ff4040');
     void key;
   }
@@ -933,6 +981,17 @@ class Renderer {
       if (!b.built) this.bar(ctx, p.x, p.y + 6, w, b.progress, '#ffd23d');
       else if (b.queue.length) { const q = b.queue[0]; this.bar(ctx, p.x, p.y + 6, w, 1 - q.t / q.total, '#5ab4ff'); }
       else if (b.research) this.bar(ctx, p.x, p.y + 6, w, 1 - b.research.t / b.research.total, '#c08aff');
+    }
+    // transport cargo badges
+    ctx.font = '700 12px Rajdhani, sans-serif';
+    for (const u of g.units) {
+      if (u.dead || !u.cargo || !u.cargo.length || !this.ents.has(u.id) || !this.isFriendly(u.owner)) continue;
+      const x = u.x / TILE, zz = u.y / TILE;
+      const p = this.project(x, (u.air ? Math.max(0, this.groundAt(x, zz)) + 2.6 : this.surfaceAt(x, zz) + 0.9), zz);
+      if (!onScreen(p)) continue;
+      const txt = this.game.cargoUsed(u) + '/' + u.def.cargo.cap;
+      ctx.fillStyle = 'rgba(8,12,18,0.85)'; ctx.fillRect(p.x - 16, p.y - 20, 32, 15);
+      ctx.fillStyle = '#9fdcff'; ctx.fillText(txt, p.x, p.y - 8);
     }
     // rally points
     for (const id of sel) {
@@ -998,6 +1057,50 @@ class Renderer {
     }
     if (c.upgrade) this.bar(ctx, p.x, by, 60, 1 - c.upgrade.t / c.upgrade.total, '#ffd23d');
     else if (c.queue.length && c.owner === g.humanId) { const q = c.queue[0]; this.bar(ctx, p.x, by, 60, 1 - q.t / q.total, '#5ab4ff'); }
+  }
+
+  // ================================================================ icons (rendered from the 3D models)
+  icon(type, color, size = 44) {
+    this.iconCache = this.iconCache || new Map();
+    const key = type + '|' + color;
+    if (this.iconCache.has(key)) return this.iconCache.get(key);
+    if (!this.iconGL) {
+      const cv = document.createElement('canvas'); cv.width = cv.height = 112;
+      this.iconGL = new THREE.WebGLRenderer({ canvas: cv, alpha: true, antialias: true, preserveDrawingBuffer: true });
+      this.iconScene = new THREE.Scene();
+      this.iconScene.add(new THREE.HemisphereLight('#dfeaff', '#3a3326', 0.85));
+      const d = new THREE.DirectionalLight('#ffffff', 0.9); d.position.set(-3, 6, 4); this.iconScene.add(d);
+      this.iconCam = new THREE.PerspectiveCamera(28, 1, 0.05, 100);
+      this.iconMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+      this.iconGlowMat = new THREE.MeshBasicMaterial({ vertexColors: true });
+    }
+    let raw, scale = 1;
+    if (UNITS[type]) { raw = Models.unitModel(type, color); scale = raw.scale || 1; }
+    else if (type === 'city') raw = Models.cityModel(color, 3, false, false);
+    else if (BUILDINGS[type]) raw = Models.buildingModel(type, color, BUILDINGS[type].size);
+    if (!raw) return '';
+    const grp = new THREE.Group();
+    const geos = [];
+    const add = (b, mat, y = 0) => { if (!b || b.empty()) return; const geo = b.build(); geos.push(geo); const m = new THREE.Mesh(geo, mat); m.position.y = y; grp.add(m); };
+    add(raw.body, this.iconMat); add(raw.glow, this.iconGlowMat);
+    add(raw.turret, this.iconMat, raw.turretY); add(raw.tglow, this.iconGlowMat, raw.turretY);
+    add(raw.rotor, this.iconMat, raw.rotorY); add(raw.spin, this.iconMat, raw.spinY);
+    grp.scale.setScalar(scale);
+    grp.rotation.y = -Math.PI / 4 + (UNITS[type] ? Math.PI / 2 : 0);
+    this.iconScene.add(grp);
+    const box = new THREE.Box3().setFromObject(grp);
+    const c = box.getCenter(new THREE.Vector3()), sz = box.getSize(new THREE.Vector3());
+    const r = Math.max(sz.x, sz.y, sz.z) * 0.62 + 0.02;
+    const dist = r / Math.tan(THREE.MathUtils.degToRad(14));
+    this.iconCam.position.set(c.x + dist * 0.55, c.y + dist * 0.62, c.z + dist * 0.56);
+    this.iconCam.lookAt(c);
+    this.iconGL.setClearColor(0x000000, 0);
+    this.iconGL.render(this.iconScene, this.iconCam);
+    const url = this.iconGL.domElement.toDataURL();
+    this.iconScene.remove(grp);
+    for (const g2 of geos) g2.dispose();
+    this.iconCache.set(key, url);
+    return url;
   }
 
   // ================================================================ picking

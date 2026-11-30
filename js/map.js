@@ -381,10 +381,35 @@ const MapGen = (() => {
       if (t !== T.ROAD && t !== T.SAND) set(m, x, y, T.GRASS);
       deps.push([x, y]);
     }
+    // gold deposits on land (Mini Empires-style gold mines)
+    const occupied = (x, y) => deps.some(([a, b]) => Math.abs(a - x) + Math.abs(b - y) < 3) || inCity(x, y);
+    const nGold = m.spawns.length + Math.round((m.w * m.h) / 2600);
+    for (let tries = 0, made = 0; made < nGold && tries < 4000; tries++) {
+      const x = rng.int(3, m.w - 4), y = rng.int(3, m.h - 4);
+      const t = get(m, x, y);
+      if (!TERRAIN[t].land || TERRAIN[t].ground <= 0 || occupied(x, y)) continue;
+      if (m.spawns.some(([a, b]) => Math.hypot(a - x, b - y) < 6)) continue;
+      if (t === T.FOREST || t === T.HILL) set(m, x, y, T.GRASS);
+      deps.push([x, y, 'gold']); made++;
+    }
     m.deposits = deps;
     const pts = [...m.spawns, ...m.villages, ...m.deposits];
     ensureConnectivity(m, pts);
-    m.deposits = m.deposits.map(([x, y]) => ({ x, y }));
+    // offshore oil deposits: water tiles near a coast
+    const isWater = (x, y) => { const t = get(m, x, y); return t === T.DEEP || t === T.SHALLOW; };
+    const nearLand = (x, y, r) => { for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) if (inb(m, x + dx, y + dy) && !isWater(x + dx, y + dy)) return true; return false; };
+    let water = 0;
+    for (let i = 0; i < m.w * m.h; i++) if (m.tiles[i] === T.DEEP || m.tiles[i] === T.SHALLOW) water++;
+    const nSea = Math.min(40, Math.round(water / 260));
+    const sea = [];
+    for (let tries = 0; sea.length < nSea && tries < 6000; tries++) {
+      const x = rng.int(2, m.w - 3), y = rng.int(2, m.h - 3);
+      if (!isWater(x, y) || !isWater(x + 1, y) || !isWater(x - 1, y) || !isWater(x, y + 1) || !isWater(x, y - 1)) continue;
+      if (!nearLand(x, y, 5) || nearLand(x, y, 1)) continue;
+      if (sea.some(([a, b]) => Math.hypot(a - x, b - y) < 7)) continue;
+      sea.push([x, y, 'sea']);
+    }
+    m.deposits = m.deposits.concat(sea).map(([x, y, kind]) => ({ x, y, kind: kind || 'xen' }));
     m.villages = m.villages.map(([x, y]) => ({ x, y }));
     m.spawns = m.spawns.map(([x, y]) => ({ x, y }));
     void W;

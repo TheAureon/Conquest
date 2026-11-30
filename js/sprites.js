@@ -305,7 +305,9 @@ const Sprites = (() => {
 
   // ---------------------------------------------------------------- icons (data URLs, cached)
   const iconCache = new Map();
+  const api = { iconProvider: null };
   function icon(type, color, size = 44) {
+    if (api.iconProvider) { try { const u = api.iconProvider(type, color, size); if (u) return u; } catch (e) { /* fall back to 2D */ } }
     const key = type + color + size;
     if (iconCache.has(key)) return iconCache.get(key);
     let url = '';
@@ -331,5 +333,5 @@ const Sprites = (() => {
     return url;
   }
 
-  return { unit, building, deposit, icon, rrect, circ };
+  return Object.assign(api, { unit, building, deposit, icon, rrect, circ });
 })();
