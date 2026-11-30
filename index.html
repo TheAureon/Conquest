@@ -3,19 +3,21 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Conquest</title>
+<title>GSCD</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&family=Orbitron:wght@600;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
 <canvas id="game"></canvas>
+<canvas id="overlay"></canvas>
 
 <!-- ============ MAIN MENU ============ -->
 <div id="menu" class="screen">
   <div class="menu-bg"></div>
   <div class="menu-inner">
-    <h1 class="logo">CONQUEST</h1>
+    <h1 class="logo">GSCD</h1>
+    <p class="logo-words"><span>Glory</span><i>·</i><span>Supremacy</span><i>·</i><span>Conquest</span><i>·</i><span>Domination</span></p>
     <p class="tagline">Expand. Ally. Betray. Conquer.</p>
     <div class="menu-buttons">
       <button class="btn big primary" data-act="new">New Game</button>
@@ -23,7 +25,7 @@
       <button class="btn big" data-act="help">How to Play</button>
       <button class="btn big" data-act="settings">Settings</button>
     </div>
-    <p class="menu-foot">Real-time strategy for up to 8 nations</p>
+    <p class="menu-foot">3D real-time strategy for up to 8 nations</p>
   </div>
 </div>
 
@@ -101,6 +103,7 @@
 
 <div id="modal" class="hidden"><div id="modal-box" class="panel"></div></div>
 
+<script src="vendor/three.min.js"></script>
 <script src="js/util.js"></script>
 <script src="js/data.js"></script>
 <script src="js/map.js"></script>
@@ -109,7 +112,8 @@
 <script src="js/game.js"></script>
 <script src="js/ai.js"></script>
 <script src="js/sprites.js"></script>
-<script src="js/render.js"></script>
+<script src="js/models.js"></script>
+<script src="js/render3d.js"></script>
 <script src="js/sound.js"></script>
 <script src="js/ui.js"></script>
 <script src="js/input.js"></script>

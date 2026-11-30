@@ -724,7 +724,7 @@ class Game {
     this.emit({ t: 'sound', s: w.proj, x: s.x, y: s.y });
     if (w.proj === 'bullet') {
       const sp = t.radius * 0.6;
-      this.emit({ t: 'fx', fx: 'tracer', x1: mx, y1: my, x2: t.x + (this.rng() - 0.5) * sp, y2: t.y + (this.rng() - 0.5) * sp, owner: s.owner });
+      this.emit({ t: 'fx', fx: 'tracer', x1: mx, y1: my, x2: t.x + (this.rng() - 0.5) * sp, y2: t.y + (this.rng() - 0.5) * sp, owner: s.owner, a1: !!s.air, a2: t.kind === 'unit' && t.air });
       this.applyDamage(t, dmg, w.type, s.owner, s);
       return;
     }
@@ -732,11 +732,11 @@ class Game {
     const pr = {
       kind: w.proj, x: mx, y: my, sx: mx, sy: my, tx: t.x, ty: t.y, target: t, speed: speeds[w.proj] || 400,
       dmg, wtype: w.type, splash: w.splash || 0, owner: s.owner, src: s, age: 0, angle: ang,
-      homing: w.proj !== 'shell', air: t.kind === 'unit' && t.air,
+      homing: w.proj !== 'shell', air: t.kind === 'unit' && t.air, sair: !!s.air,
     };
     if (w.proj === 'shell') pr.total = Math.hypot(t.x - mx, t.y - my);
     this.projectiles.push(pr);
-    this.emit({ t: 'fx', fx: 'muzzle', x: mx, y: my, kind: w.proj, owner: s.owner });
+    this.emit({ t: 'fx', fx: 'muzzle', x: mx, y: my, kind: w.proj, owner: s.owner, air: !!s.air });
   }
 
   updateProjectiles(dt) {
@@ -757,7 +757,7 @@ class Game {
     if (pr.splash > 0) this.splashDamage(pr.x, pr.y, pr.splash * TILE, pr.dmg, pr.wtype, pr.owner, pr.src, pr.air);
     else if (pr.target && !pr.target.dead) this.applyDamage(pr.target, pr.dmg, pr.wtype, pr.owner, pr.src);
     const size = pr.kind === 'shell' ? 1.2 : pr.kind === 'cannon' ? 0.8 : pr.kind === 'rocket' ? 0.6 : 0.5;
-    this.emit({ t: 'fx', fx: pr.kind === 'plasma' ? 'plasmaHit' : 'explosion', x: pr.x, y: pr.y, size, owner: pr.owner });
+    this.emit({ t: 'fx', fx: pr.kind === 'plasma' ? 'plasmaHit' : 'explosion', x: pr.x, y: pr.y, size, owner: pr.owner, air: pr.air && pr.splash <= 0 });
     if (pr.kind === 'shell' || pr.kind === 'cannon') this.emit({ t: 'sound', s: 'impact', x: pr.x, y: pr.y });
   }
 

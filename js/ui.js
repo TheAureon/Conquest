@@ -5,7 +5,7 @@ const UI = (() => {
   let App = null;
   const $ = (s) => document.querySelector(s);
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  const settings = { master: 0.7, sfx: 0.8, ui: 0.8, edgeScroll: true, scrollSpeed: 1, alwaysBars: false };
+  const settings = { master: 0.7, sfx: 0.8, ui: 0.8, edgeScroll: true, scrollSpeed: 1, alwaysBars: false, shadows: true };
   let modalKind = null, modalRefresh = null, modalPaused = false;
   let cardSlots = [], cardSig = '', selSig = '', hudT = 0, sbT = 0, notes = [];
   let hintT = 0;
@@ -13,18 +13,19 @@ const UI = (() => {
   // ================================================================ settings
   function loadSettings() {
     try {
-      const s = JSON.parse(localStorage.getItem('conquest.settings') || '{}');
+      const s = JSON.parse(localStorage.getItem('gscd.settings') || '{}');
       Object.assign(settings, s);
     } catch (e) { /* storage unavailable */ }
     applySettings();
   }
   function saveSettings() {
-    try { localStorage.setItem('conquest.settings', JSON.stringify(settings)); } catch (e) { /* ignore */ }
+    try { localStorage.setItem('gscd.settings', JSON.stringify(settings)); } catch (e) { /* ignore */ }
     applySettings();
   }
   function applySettings() {
     Sound.settings.master = settings.master; Sound.settings.sfx = settings.sfx; Sound.settings.ui = settings.ui;
     Sound.apply();
+    if (App && App.renderer) App.renderer.shadows = settings.shadows !== false;
   }
 
   // ================================================================ init / menu
@@ -461,7 +462,7 @@ const UI = (() => {
     selSig = sig;
     if (!sel.length) {
       const p = g.players[g.humanId];
-      el.innerHTML = p ? `<div class="sel-sub">Nothing selected.<br>Left-click or drag to select · Right-click to command · Arrow keys / edge to scroll · Wheel to zoom<br>Press <b>F2</b> for Research, <b>F3</b> for Diplomacy.</div>` : '<div class="sel-sub">Spectating.</div>';
+      el.innerHTML = p ? `<div class="sel-sub">Nothing selected.<br>Left-click or drag to select · Right-click to command · Arrows / edges to scroll · Wheel to zoom · [ ] to rotate<br>Press <b>F2</b> for Research, <b>F3</b> for Diplomacy.</div>` : '<div class="sel-sub">Spectating.</div>';
       return;
     }
     if (sel.length > 1) {
@@ -578,18 +579,20 @@ const UI = (() => {
       ${row('s-ui', 'Interface sounds', settings.ui, 0, 1, 0.05)}
       ${row('s-scroll', 'Scroll speed', settings.scrollSpeed, 0.4, 2.5, 0.1)}
       <div class="settings-row"><span>Edge scrolling</span><input type="checkbox" id="s-edge" ${settings.edgeScroll ? 'checked' : ''}><span></span></div>
+      <div class="settings-row"><span>Shadows</span><input type="checkbox" id="s-shadows" ${settings.shadows !== false ? 'checked' : ''}><span></span></div>
       <div class="settings-row"><span>Always show health bars</span><input type="checkbox" id="s-bars" ${settings.alwaysBars ? 'checked' : ''}><span></span></div>
       <div class="row-btns"><button class="btn primary" id="s-done">Done</button></div>`, null, inGame);
     const bind = (id, key) => { const el = $('#' + id); el.oninput = () => { settings[key] = +el.value; $('#' + id + '-v').textContent = el.value; saveSettings(); }; };
     bind('s-master', 'master'); bind('s-sfx', 'sfx'); bind('s-ui', 'ui'); bind('s-scroll', 'scrollSpeed');
     $('#s-edge').onchange = (e) => { settings.edgeScroll = e.target.checked; saveSettings(); };
     $('#s-bars').onchange = (e) => { settings.alwaysBars = e.target.checked; saveSettings(); };
+    $('#s-shadows').onchange = (e) => { settings.shadows = e.target.checked; saveSettings(); };
     $('#s-done').onclick = closeModal;
   }
 
   function openHelp(inGame) {
     openModal('help', `<h2>How to Play <button class="btn small" id="h-close">Close</button></h2><div class="help">
-      <p><b>Conquest</b> is a real-time strategy game for up to 8 nations. Grow your empire by capturing villages, upgrading cities, researching technology and outmaneuvering rivals with diplomacy and force.</p>
+      <p><b>GSCD — Glory, Supremacy, Conquest, Domination</b> is a 3D real-time strategy game for up to 8 nations. Grow your empire by capturing villages, upgrading cities, researching technology and outmaneuvering rivals with diplomacy and force.</p>
       <div class="help-cols"><div>
       <h3>Economy</h3>
       <p><b style="color:var(--credits)">Credits</b> come from your cities (more at higher levels) and from every peace treaty or alliance (trade). <b style="color:var(--xenite)">Xenite</b> is mined by Extractors built on purple crystal deposits <i>inside your territory</i>, plus a trickle from cities.</p>
@@ -611,6 +614,7 @@ const UI = (() => {
         <tr><td><kbd>Ctrl+1–9</kbd> / <kbd>1–9</kbd></td><td>Set / recall control group</td></tr>
         <tr><td><kbd>Arrows</kbd>, edges, middle-drag</td><td>Scroll the map</td></tr>
         <tr><td><kbd>Wheel</kbd></td><td>Zoom</td></tr>
+        <tr><td><kbd>[</kbd> <kbd>]</kbd> / <kbd>PgUp</kbd> <kbd>PgDn</kbd> / Shift+middle-drag</td><td>Rotate camera (<kbd>Backspace</kbd> resets)</td></tr>
         <tr><td><kbd>Space</kbd></td><td>Jump to last alert</td></tr>
         <tr><td><kbd>H</kbd></td><td>Jump to your capital</td></tr>
         <tr><td><kbd>Tab</kbd></td><td>Select all army units</td></tr>

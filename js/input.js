@@ -63,25 +63,8 @@ class Input {
     this.setMode('orbital');
   }
 
-  entityAt(wx, wy) {
-    const g = this.g;
-    let best = null, bd = Infinity;
-    for (const u of g.units) {
-      if (u.dead || !this.r.tileVisible(u.x, u.y)) continue;
-      const d = Math.hypot(u.x - wx, u.y - wy);
-      if (d < u.radius + 6 && d < bd) { bd = d; best = u; }
-    }
-    if (best) return best;
-    for (const b of g.buildings) {
-      if (b.dead) continue;
-      const x0 = b.tx * TILE, y0 = b.ty * TILE, S = b.size * TILE;
-      if (wx >= x0 && wx < x0 + S && wy >= y0 && wy < y0 + S) {
-        if (!this.r.tileVisible(b.x, b.y) && !(b.seen && this.r.tileExplored(b.x, b.y))) return null;
-        return b;
-      }
-    }
-    return null;
-  }
+  // entity under a screen position (3D picking)
+  pickAt(sx, sy) { return this.r.pick(sx, sy); }
 
   // ---------------------------------------------------------------- binding
   bind() {
@@ -117,11 +100,12 @@ class Input {
     Sound.init();
     const m = this.m;
     m.down = true; m.btn = e.button; m.ssx = e.clientX; m.ssy = e.clientY; m.drag = false;
-    m.panX = this.r.cam.x; m.panY = this.r.cam.y;
+    m.lx = e.clientX; m.ly = e.clientY;
+    if (e.button === 1) e.preventDefault();
     const w = this.r.screenToWorld(e.clientX, e.clientY);
     if (e.button === 2) {
       if (this.mode) { this.setMode(null); m.down = false; return; }
-      this.command(w.x, w.y, this.entityAt(w.x, w.y));
+      this.command(w.x, w.y, this.pickAt(e.clientX, e.clientY));
       m.down = false;
     }
   }
@@ -131,9 +115,10 @@ class Input {
     m.sx = e.clientX; m.sy = e.clientY;
     if (!this.g) return;
     if (m.down && m.btn === 1) {
-      this.r.cam.x = m.panX - (e.clientX - m.ssx) / this.r.cam.zoom;
-      this.r.cam.y = m.panY - (e.clientY - m.ssy) / this.r.cam.zoom;
-      this.r.clampCam();
+      const dx = e.clientX - (m.lx ?? e.clientX), dy = e.clientY - (m.ly ?? e.clientY);
+      m.lx = e.clientX; m.ly = e.clientY;
+      if (e.altKey || e.shiftKey) this.r.rotate(dx * 0.008);
+      else this.r.panScreen(dx, dy);
       return;
     }
     if (m.down && m.btn === 0 && !this.mode) {
@@ -148,40 +133,41 @@ class Input {
     m.down = false;
     if (!this.active() || e.button !== 0 || m.btn !== 0) { this.box = null; return; }
     const w = this.r.screenToWorld(e.clientX, e.clientY);
-    if (this.mode) { this.modeClick(w.x, w.y, e.shiftKey); return; }
+    if (this.mode) { this.modeClick(w.x, w.y, e.shiftKey, e.clientX, e.clientY); return; }
     if (m.drag && this.box) {
       this.boxSelect(this.box, e.shiftKey);
       this.box = null;
       return;
     }
     this.box = null;
-    this.clickSelect(w.x, w.y, e.shiftKey, e.ctrlKey || e.metaKey);
+    this.clickSelect(e.clientX, e.clientY, e.shiftKey, e.ctrlKey || e.metaKey);
   }
 
   boxSelect(b, add) {
     const g = this.g, me = g.humanId;
-    const p0 = this.r.screenToWorld(b.x, b.y), p1 = this.r.screenToWorld(b.x + b.w, b.y + b.h);
-    const inBox = (x, y) => x >= p0.x && x <= p1.x && y >= p0.y && y <= p1.y;
-    let list = g.units.filter((u) => !u.dead && u.owner === me && inBox(u.x, u.y));
-    if (!list.length) list = g.buildings.filter((bb) => !bb.dead && bb.owner === me && inBox(bb.x, bb.y));
+    const inBox = (e) => {
+      const p = this.r.worldToScreen(e.x, e.y, e.air ? 2 : 0.15);
+      return !p.behind && p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h;
+    };
+    let list = g.units.filter((u) => !u.dead && u.owner === me && inBox(u));
+    if (!list.length) list = g.buildings.filter((bb) => !bb.dead && bb.owner === me && inBox(bb));
     if (!list.length && !add) { this.setSelection([]); return; }
     if (add) list = this.selected().filter((e) => e.owner === me).concat(list);
     this.setSelection(list);
     if (list.length) Sound.play('select');
   }
 
-  clickSelect(wx, wy, shift, ctrl) {
+  clickSelect(sx, sy, shift, ctrl) {
     const g = this.g, me = g.humanId;
-    const e = this.entityAt(wx, wy);
+    const e = this.pickAt(sx, sy);
     const now = performance.now();
     if (!e) { if (!shift) this.setSelection([]); return; }
     const dbl = now - this.lastClick.t < 320 && this.lastClick.type === e.type && e.owner === me;
     this.lastClick = { t: now, type: e.type };
     if ((dbl || ctrl) && e.owner === me) {
-      const z = this.r.cam.zoom, cam = this.r.cam;
-      const onScreen = (x, y) => x >= cam.x && y >= cam.y && x <= cam.x + this.r.vw / z && y <= cam.y + this.r.vh / z;
+      const onScreen = (o) => { const p = this.r.worldToScreen(o.x, o.y, 0.2); return !p.behind && p.x >= 0 && p.y >= 0 && p.x <= this.r.vw && p.y <= this.r.vh; };
       const pool = e.kind === 'unit' ? g.units : g.buildings;
-      this.setSelection(pool.filter((o) => !o.dead && o.owner === me && o.type === e.type && onScreen(o.x, o.y)));
+      this.setSelection(pool.filter((o) => !o.dead && o.owner === me && o.type === e.type && onScreen(o)));
       Sound.play('select');
       return;
     }
@@ -193,11 +179,11 @@ class Input {
     Sound.play('select');
   }
 
-  modeClick(wx, wy, shift) {
+  modeClick(wx, wy, shift, sx, sy) {
     const g = this.g, me = g.humanId;
     const own = this.ownSel();
     if (this.mode === 'amove') {
-      const t = this.entityAt(wx, wy);
+      const t = this.pickAt(sx, sy);
       if (t && t.owner >= 0 && g.hostile(me, t.owner)) { g.cmdAttack(me, own.map((u) => u.id), t.id); this.r.addMoveMark(t.x, t.y, true); }
       else { g.cmdMove(me, own.map((u) => u.id), wx, wy, true); this.r.addMoveMark(wx, wy, true); }
       Sound.play('attack');
@@ -211,7 +197,7 @@ class Input {
       Sound.play('build');
       if (!shift) this.setMode(null);
     } else if (this.mode === 'repair') {
-      const t = this.entityAt(wx, wy);
+      const t = this.pickAt(sx, sy);
       const engs = own.filter((u) => u.kind === 'unit' && u.def.builder).map((u) => u.id);
       if (t && t.kind === 'building' && g.cmdAssist(me, engs, t.id)) { Sound.play('move'); this.r.addMoveMark(t.x, t.y, false); }
       else { UI.flashHint('Select a damaged or unfinished friendly building'); Sound.play('error'); }
@@ -293,6 +279,9 @@ class Input {
     }
     if (k === 'Tab') { this.setSelection(g.units.filter((u) => !u.dead && u.owner === g.humanId && u.def.weapon)); return; }
     if (k === 'o' || k === 'O') { this.startOrbital(); return; }
+    if (k === '[' || k === ',') { this.r.rotate(-Math.PI / 8); return; }
+    if (k === ']' || k === '.') { this.r.rotate(Math.PI / 8); return; }
+    if (k === 'Backspace') { this.r.cam.yaw = 0; this.r.cam.dist = 22; this.r.updateCamera(); return; }
     if (k === 'Delete') {
       const bl = this.ownSel().filter((b) => b.kind === 'building' && !b.isCity);
       if (bl.length) UI.confirm(`Demolish ${bl.length} building(s)?`, () => { for (const b of bl) g.cmdDemolish(g.humanId, b.id); });
@@ -326,7 +315,7 @@ class Input {
   update(dt) {
     const g = this.g, r = this.r, m = this.m;
     if (!g) return;
-    const sp = 900 * UI.settings.scrollSpeed * dt / r.cam.zoom;
+    const sp = 900 * UI.settings.scrollSpeed * dt / r.zoom;
     let dx = 0, dy = 0;
     if (this.keys.has('ArrowLeft')) dx -= sp;
     if (this.keys.has('ArrowRight')) dx += sp;
@@ -337,10 +326,12 @@ class Input {
       if (m.sx <= E) dx -= sp; else if (m.sx >= r.vw - E) dx += sp;
       if (m.sy <= E) dy -= sp; else if (m.sy >= r.vh - E) dy += sp;
     }
-    if (dx || dy) { r.cam.x += dx; r.cam.y += dy; r.clampCam(); }
+    if (this.keys.has('PageUp')) r.rotate(-dt * 1.5);
+    if (this.keys.has('PageDown')) r.rotate(dt * 1.5);
+    if (dx || dy) r.panDir(dx, dy);
     const w = r.screenToWorld(m.sx, m.sy);
     m.wx = w.x; m.wy = w.y;
-    this.hover = this.entityAt(w.x, w.y);
+    this.hover = m.inside ? this.pickAt(m.sx, m.sy) : null;
     if (this.mode === 'place' && this.placeType) {
       if (!this.ownSel().some((e) => e.kind === 'unit' && e.def.builder)) this.setMode(null);
       else {
@@ -353,7 +344,8 @@ class Input {
     const hints = { amove: 'Attack-move: left-click a destination (Esc to cancel)', repair: 'Repair: click a friendly building', orbital: 'Orbital Strike: click a target', place: this.placeType ? `Place ${BUILDINGS[this.placeType].name}${BUILDINGS[this.placeType].onDeposit ? ' on a Xenite deposit' : ''} inside your territory (Shift = place several)` : '' };
     UI.setHint(this.mode ? hints[this.mode] : null);
     this.canvas.style.cursor = this.mode === 'amove' || this.mode === 'orbital' ? 'crosshair' : this.hover && this.hover.owner >= 0 && g.humanId >= 0 && g.hostile(g.humanId, this.hover.owner) && this.ownSel().some((u) => u.kind === 'unit') ? 'crosshair' : 'default';
-    Sound.setListener(r.cam.x, r.cam.y, r.vw / r.cam.zoom, r.vh / r.cam.zoom);
+    const vr = r.viewRect();
+    Sound.setListener(vr.x, vr.y, Math.min(vr.w, 4000), Math.min(vr.h, 3000));
   }
 
   uiState() {

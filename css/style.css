@@ -18,6 +18,7 @@
 html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--text);
   font-family: Rajdhani, "Segoe UI", system-ui, sans-serif; font-size: 15px; user-select: none; }
 canvas#game { position: fixed; inset: 0; display: block; }
+canvas#overlay { position: fixed; inset: 0; display: block; pointer-events: none; z-index: 1; }
 .hidden { display: none !important; }
 .muted { color: var(--muted); font-weight: 500; }
 button { font-family: inherit; }
@@ -46,10 +47,12 @@ input[type=range] { accent-color: var(--accent); }
   repeating-linear-gradient(0deg, rgba(57,198,255,.05) 0 1px, transparent 1px 48px),
   repeating-linear-gradient(90deg, rgba(57,198,255,.05) 0 1px, transparent 1px 48px); pointer-events: none; }
 .menu-inner { position: relative; text-align: center; }
-.logo { font-family: Orbitron, Rajdhani, sans-serif; font-weight: 800; font-size: 92px; margin: 0; letter-spacing: 14px;
+.logo { font-family: Orbitron, Rajdhani, sans-serif; font-weight: 800; font-size: 128px; margin: 0; letter-spacing: 26px; padding-left: 26px;
   background: linear-gradient(180deg, #ffffff, #6fd3ff 55%, #3a6dff); -webkit-background-clip: text; background-clip: text; color: transparent;
   filter: drop-shadow(0 0 22px rgba(60,170,255,.45)); }
-.tagline { color: var(--muted); font-size: 20px; letter-spacing: 4px; margin: 4px 0 40px; text-transform: uppercase; }
+.logo-words { margin: 2px 0 0; font-family: Orbitron, Rajdhani, sans-serif; font-size: 18px; letter-spacing: 5px; text-transform: uppercase; color: #cfe9ff; }
+.logo-words i { color: var(--accent); font-style: normal; margin: 0 10px; }
+.tagline { color: var(--muted); font-size: 17px; letter-spacing: 4px; margin: 14px 0 40px; text-transform: uppercase; }
 .menu-buttons { display: flex; flex-direction: column; gap: 12px; align-items: center; }
 .menu-foot { color: var(--muted); margin-top: 36px; font-size: 13px; letter-spacing: 2px; text-transform: uppercase; }
 

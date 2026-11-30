@@ -1,17 +1,18 @@
 'use strict';
-// Boot & main loop. A live AI-vs-AI battle plays behind the main menu.
+// GSCD boot & main loop. A live AI-vs-AI battle plays behind the main menu.
 
 const App = {
   game: null, renderer: null, input: null, speed: 1, prevSpeed: 1, pauseCount: 0, acc: 0, last: 0, demo: false, lastAlert: null,
 
   init() {
-    this.renderer = new Renderer(document.getElementById('game'), document.getElementById('minimap'));
+    this.renderer = new Renderer(document.getElementById('game'), document.getElementById('minimap'), document.getElementById('overlay'));
+    this.renderer.shadows = UI.settings.shadows !== false;
     this.input = new Input(this);
     UI.init(this);
     window.addEventListener('resize', () => { this.renderer.resize(); this.renderer.clampCam(); });
     this.startDemo();
     requestAnimationFrame((t) => this.loop(t));
-    window.conquest = this; // handy for debugging from the console
+    window.gscd = this; // handy for debugging from the console
   },
 
   startDemo() {
@@ -24,7 +25,7 @@ const App = {
     });
     this.demo = true;
     this.renderer.setGame(this.game);
-    this.renderer.cam.zoom = 0.8;
+    this.renderer.cam.dist = 30; this.renderer.cam.yaw = 0;
     this.renderer.centerOn(this.game.W * TILE / 2, this.game.H * TILE / 2);
     this.demoT = 0;
     // fast-forward so the menu shows an active battlefield
@@ -45,7 +46,7 @@ const App = {
     this.renderer.setGame(this.game);
     this.input.reset();
     this.speed = 1; this.pauseCount = 0; this.acc = 0; this.lastAlert = null;
-    this.renderer.cam.zoom = 1;
+    this.renderer.cam.dist = 22; this.renderer.cam.yaw = 0;
     const me = this.game.humanId;
     const cap = this.game.ent(this.game.players[me].capitalId);
     this.renderer.centerOn(cap.x, cap.y);
@@ -84,6 +85,7 @@ const App = {
       if (this.demo) {
         this.demoT += dt;
         const R = this.renderer, cx = g.W * TILE / 2, cy = g.H * TILE / 2;
+        R.cam.yaw = this.demoT * 0.04;
         R.centerOn(cx + Math.cos(this.demoT * 0.05) * g.W * TILE * 0.22, cy + Math.sin(this.demoT * 0.07) * g.H * TILE * 0.2);
         if (g.over && this.demoT > 5) this.startDemo();
       } else this.input.update(dt);

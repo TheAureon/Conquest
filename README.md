@@ -1,11 +1,15 @@
-# Conquest
+# GSCD — Glory, Supremacy, Conquest, Domination
 
-A real-time strategy game for up to 8 nations, playable in the browser. It mixes modern and sci-fi warfare,
+A 3D real-time strategy game for up to 8 nations, playable in the browser. It mixes modern and sci-fi warfare,
 Polytopia-style cities, territory and diplomacy, and Mini Empires-style city capturing.
+
+The world is rendered in 3D with [Three.js](https://threejs.org) (vendored in `vendor/`, so it works offline). You get heightmap
+terrain with mountains, coastlines and forests, low-poly units and buildings, real-time shadows, particle effects,
+and shader-based fog of war.
 
 ## Play
 
-Open `index.html` in a modern browser. There's no build step, no install, and no server required.
+Open `index.html` in a modern browser with WebGL. There's no build step, no install, and no server required.
 (Fonts load from Google Fonts when online; the game falls back to system fonts offline.)
 
 - **Quick Battle**: a random medium map, you vs 3 AI nations.
@@ -68,6 +72,7 @@ The procedural terrain styles are Continents, Lakes, Highlands and Islands.
 | `Ctrl+1-9`, `1-9` | Set / recall a control group (double-tap to jump the camera to it) |
 | Arrows, screen edges, middle-drag | Scroll |
 | Mouse wheel | Zoom |
+| `[` `]`, PgUp/PgDn, Shift+middle-drag | Rotate the camera (`Backspace` resets) |
 | `Space` / `H` / `Tab` | Last alert / capital / select army |
 | `F2` / `F3` / `F10` / `P` | Research / Diplomacy / Menu / Pause |
 
@@ -83,8 +88,10 @@ js/path.js        A* pathfinding with path smoothing
 js/diplomacy.js   relations, opinions, proposals, tribute
 js/game.js        simulation: combat, economy, territory, capture, fog, victory
 js/ai.js          computer opponents (economy, expansion, attacks, diplomacy)
-js/sprites.js     procedural vector art for units and buildings
-js/render.js      canvas renderer, effects and minimap
+vendor/three.min.js  Three.js r149 (MIT)
+js/models.js      low-poly 3D models built from merged primitives
+js/render3d.js    WebGL renderer: terrain, water, props, units, particles, fog shader, overlay labels, minimap
+js/sprites.js     2D vector icons for the command card and panels
 js/sound.js       WebAudio-synthesized sound effects
 js/ui.js          menus, HUD, command card, panels
 js/input.js       mouse/keyboard handling
