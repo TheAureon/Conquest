@@ -43,6 +43,7 @@ g.cmdMove(1, [tank.id], (bx + 8.5) * 32, (by + 0.5) * 32);
 let breached = false;
 for (let i = 0; i < 30 * 60; i++) { g.update(STEP); if (tank.breaching) breached = true; }
 ok(breached && ring.some(w => w.dead) && Math.hypot(tank.x - (bx + 0.5) * 32, tank.y - (by + 0.5) * 32) > 64, 'walled-in enemy tank shot its way out (walls destroyed: ' + ring.filter(w => w.dead).length + ', moved ' + Math.round(Math.hypot(tank.x - (bx + 0.5) * 32, tank.y - (by + 0.5) * 32)) + 'px, order ' + tank.order.type + ', breaching ' + tank.breaching + ', path ' + (tank.path ? tank.path.length : 'none') + ', dead ' + !!tank.dead + ', target ' + (tank.target ? tank.target.type : '-') + ')');
+if (!tank.dead) g.kill(tank, -1, null); run(g, 0.1);
 // burning
 const bar = g.placeBuilding('barracks', 0, 0, 0, true); bar.hp = bar.maxHp * 0.45; run(g, 2);
 ok(bar.burning && bar.hp < bar.maxHp * 0.45, 'damaged building burns');
