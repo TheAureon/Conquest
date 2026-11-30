@@ -33,37 +33,40 @@
 <div id="setup" class="screen hidden">
   <div class="panel setup-panel">
     <div class="setup-head">
+      <button class="btn" data-act="back"><span data-icon="chevron" class="back-ic"></span>Back</button>
       <h2>New Game</h2>
-      <button class="btn" data-act="back">Back</button>
+      <span></span>
     </div>
     <div class="setup-grid">
       <section>
-        <h3>Game Mode</h3>
+        <h3><span class="stepn">1</span>Choose a game mode</h3>
         <div id="mode-cards" class="cards"></div>
-        <h3>Map</h3>
+        <h3><span class="stepn">2</span>Choose a map</h3>
         <div id="map-cards" class="cards map-cards"></div>
         <div id="random-opts" class="opts">
-          <label>Size <select id="opt-size"><option value="small">Small (80)</option><option value="medium" selected>Medium (112)</option><option value="large">Large (144)</option><option value="huge">Huge (176)</option></select></label>
+          <label>Size <select id="opt-size"><option value="small">Small</option><option value="medium" selected>Medium</option><option value="large">Large</option><option value="huge">Huge</option></select></label>
           <label>Terrain <select id="opt-style"><option value="continents">Continents</option><option value="lakes">Lakes</option><option value="highlands">Highlands</option><option value="islands">Islands</option></select></label>
           <label>Villages <select id="opt-villages"><option value="few">Few</option><option value="normal" selected>Normal</option><option value="many">Many</option></select></label>
-          <label>Seed <input id="opt-seed" type="text" size="9" placeholder="random"></label>
+          <label data-tip="Type any word or number to get the same map again. Leave empty for a surprise.">Seed <input id="opt-seed" type="text" size="9" placeholder="random"></label>
         </div>
       </section>
       <section>
-        <h3>Nations <span id="slot-count" class="muted"></span></h3>
+        <h3><span class="stepn">3</span>Nations <span id="slot-count" class="count-pill"></span></h3>
+        <p class="setup-help">Click a color to change it. Set empty slots to an AI difficulty to add opponents.</p>
         <div id="slots"></div>
-        <h3>Rules</h3>
+        <h3><span class="stepn">4</span>Rules</h3>
         <div class="opts rules">
-          <label>Starting resources <select id="opt-res"><option value="low">Low</option><option value="normal" selected>Normal</option><option value="high">High</option></select></label>
-          <label>Starting relations <select id="opt-dip"><option value="neutral" selected>Neutral (diplomacy)</option><option value="war">Total war</option></select></label>
-          <label>Alliances <select id="opt-alliances"><option value="yes" selected>Allowed</option><option value="no">Disabled</option></select></label>
-          <label>Peace period <select id="opt-peace"><option value="0">None</option><option value="120" selected>2 minutes</option><option value="300">5 minutes</option><option value="600">10 minutes</option></select></label>
-          <label id="lbl-goal">Territory goal <select id="opt-goal"><option value="40">40%</option><option value="50" selected>50%</option><option value="60">60%</option><option value="75">75%</option></select></label>
+          <label data-tip="How many credits and xenite everyone starts with.">Starting resources <select id="opt-res"><option value="low">Low</option><option value="normal" selected>Normal</option><option value="high">High</option></select></label>
+          <label data-tip="Neutral: nations decide on war and peace through diplomacy. Total war: everyone fights from the start.">Starting relations <select id="opt-dip"><option value="neutral" selected>Neutral (diplomacy)</option><option value="war">Total war</option></select></label>
+          <label data-tip="Allies share vision and win together.">Alliances <select id="opt-alliances"><option value="yes" selected>Allowed</option><option value="no">Disabled</option></select></label>
+          <label data-tip="Nobody can declare war during this time — a calm start to expand.">Peace period <select id="opt-peace"><option value="0">None</option><option value="120" selected>2 minutes</option><option value="300">5 minutes</option><option value="600">10 minutes</option></select></label>
+          <label id="lbl-goal" data-tip="Share of all land your coalition must hold for 60 seconds.">Territory goal <select id="opt-goal"><option value="40">40%</option><option value="50" selected>50%</option><option value="60">60%</option><option value="75">75%</option></select></label>
         </div>
       </section>
     </div>
     <div class="setup-foot">
-      <button class="btn big primary" data-act="start">Start Game</button>
+      <div id="setup-summary"></div>
+      <button class="btn big primary" data-act="start"><span data-icon="play"></span>Start Game</button>
     </div>
   </div>
 </div>
@@ -71,33 +74,40 @@
 <!-- ============ HUD ============ -->
 <div id="hud" class="hidden">
   <div id="topbar">
-    <div class="res" title="Credits: income from cities and treaties"><i class="ico credits"></i><b id="r-credits">0</b><small id="r-cinc">+0</small></div>
-    <div class="res" title="Xenite: mined by Extractors on deposits"><i class="ico xenite"></i><b id="r-xenite">0</b><small id="r-xinc">+0</small></div>
-    <div class="res" title="Population used / capacity"><i class="ico pop"></i><b id="r-pop">0/0</b></div>
-    <div class="res" title="Cities owned"><i class="ico city"></i><b id="r-cities">0</b></div>
-    <div class="res" title="Share of land territory"><i class="ico terr"></i><b id="r-terr">0%</b></div>
-    <div class="spacer"></div>
-    <button id="orbital-btn" class="btn small hidden" title="Orbital Strike (O)">Orbital</button>
-    <div class="timer" id="r-time">0:00</div>
-    <div class="speed">
-      <button class="btn small" data-speed="0" title="Pause (P)">II</button>
-      <button class="btn small" data-speed="1">1x</button>
-      <button class="btn small" data-speed="2">2x</button>
-      <button class="btn small" data-speed="3">3x</button>
+    <div class="tb-brand">GSCD</div>
+    <div class="tb-res">
+      <div class="res credits" data-tip="<b>Credits</b> — spent on everything. Earned by your cities, plus +0.6/s for each peace treaty or alliance."><span class="ri" data-icon="credits"></span><div class="rtext"><div class="rval"><b id="r-credits">0</b><em id="r-cinc">+0/s</em></div><div class="rlab">Credits</div></div></div>
+      <div class="res xenite" data-tip="<b>Xenite</b> — needed for advanced units and research. Build Extractors on purple crystals inside your borders."><span class="ri" data-icon="xenite"></span><div class="rtext"><div class="rval"><b id="r-xenite">0</b><em id="r-xinc">+0/s</em></div><div class="rlab">Xenite</div></div></div>
+      <div class="res pop" id="res-pop" data-tip="<b>Population</b> — units in use / maximum. Grow cities or build Supply Depots to raise the limit."><span class="ri" data-icon="pop"></span><div class="rtext"><div class="rval"><b id="r-pop">0/0</b></div><div class="rlab">Population</div></div></div>
+      <div class="res cities" data-tip="<b>Cities</b> you control. Capture grey villages to gain more."><span class="ri" data-icon="city"></span><div class="rtext"><div class="rval"><b id="r-cities">0</b></div><div class="rlab">Cities</div></div></div>
+      <div class="res land" data-tip="<b>Land</b> — your share of all the land on the map."><span class="ri" data-icon="land"></span><div class="rtext"><div class="rval"><b id="r-terr">0%</b></div><div class="rlab">Land</div></div></div>
     </div>
-    <button class="btn small" data-act="research" title="Research (F2)">Research</button>
-    <button class="btn small" data-act="diplomacy" title="Diplomacy (F3)">Diplomacy <span id="dip-badge" class="badge hidden">!</span></button>
-    <button class="btn small" data-act="menu" title="Menu (F10)">Menu</button>
+    <div class="spacer"></div>
+    <button id="orbital-btn" class="tbtn danger hidden" data-act="orbital" data-tip="Call down an Orbital Strike (O)"><span data-icon="orbital"></span><span id="orb-label">Orbital</span></button>
+    <div class="tb-time" data-tip="Game time"><span data-icon="clock"></span><b id="r-time">0:00</b></div>
+    <div class="speed" data-tip="Game speed (P pauses)">
+      <button class="sbtn" data-speed="0"><span data-icon="pause"></span></button>
+      <button class="sbtn" data-speed="1">1×</button>
+      <button class="sbtn" data-speed="2">2×</button>
+      <button class="sbtn" data-speed="3">3×</button>
+    </div>
+    <button class="tbtn" data-act="research"><span data-icon="research"></span>Research<kbd>F2</kbd></button>
+    <button class="tbtn" data-act="diplomacy"><span data-icon="diplomacy"></span>Diplomacy<kbd>F3</kbd><span id="dip-badge" class="badge hidden">!</span></button>
+    <button class="tbtn icon" data-act="help" data-tip="How to play (F1)"><span data-icon="help"></span></button>
+    <button class="tbtn icon" data-act="menu" data-tip="Menu (Esc)"><span data-icon="menu"></span></button>
   </div>
+  <div id="banner" class="hidden"></div>
+  <div id="guide"></div>
   <div id="scoreboard"></div>
-  <div id="notes"></div>
   <div id="proposals"></div>
-  <div id="bottom">
-    <div id="minimap-wrap"><canvas id="minimap" width="220" height="220"></canvas></div>
+  <div id="notes"></div>
+  <div id="dock">
+    <div id="minimap-wrap"><canvas id="minimap" width="200" height="200"></canvas></div>
     <div id="selection"></div>
-    <div id="card"></div>
+    <div id="card-wrap"><div class="dock-title" id="card-title">Commands</div><div id="card"></div></div>
   </div>
   <div id="tooltip" class="hidden"></div>
+  <div id="hovertip" class="hidden"></div>
   <div id="hint" class="hidden"></div>
 </div>
 

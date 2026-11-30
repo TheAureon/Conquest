@@ -1,21 +1,83 @@
 'use strict';
-// DOM user interface: menus, game setup, HUD, command card, panels and modals.
+// DOM user interface: menus, game setup, HUD, command card, guide, panels and modals.
 
 const UI = (() => {
   let App = null;
   const $ = (s) => document.querySelector(s);
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  const settings = { master: 0.7, sfx: 0.8, ui: 0.8, edgeScroll: true, scrollSpeed: 1, alwaysBars: false, shadows: true };
+  const settings = { master: 0.7, sfx: 0.8, ui: 0.8, edgeScroll: true, scrollSpeed: 1, alwaysBars: false, shadows: true, showGuide: true, sbCollapsed: false };
   let modalKind = null, modalRefresh = null, modalPaused = false;
-  let cardSlots = [], cardSig = '', selSig = '', hudT = 0, sbT = 0, notes = [];
-  let hintT = 0;
+  let cardSlots = [], cardSig = '', selSig = null, hudT = 0, sbT = 0, notes = [], tipSlot = -1;
+  let hintT = 0, guideDone = new Set(), guideSig = '';
+
+  // ================================================================ icons
+  const PATHS = {
+    credits: '<circle cx="12" cy="12" r="8.5"/><path d="M14.5 9.2c-.6-.8-1.5-1.2-2.6-1.2-1.6 0-2.6.8-2.6 2s1 1.6 2.6 2 2.8.9 2.8 2.1-1.2 2-2.8 2c-1.2 0-2.2-.5-2.8-1.3M12 6.5v1.5M12 16v1.5"/>',
+    xenite: '<path d="M12 2.5l6.5 7.5L12 21.5 5.5 10z"/><path d="M5.5 10h13M12 2.5l-2.5 7.5L12 21.5l2.5-11.5z"/>',
+    pop: '<circle cx="12" cy="7.5" r="3.5"/><path d="M4.5 20.5c.8-4.2 3.8-6.5 7.5-6.5s6.7 2.3 7.5 6.5"/>',
+    city: '<path d="M3 21h18M5 21V11l4-2.5V21M9 21V4h6v17M15 21v-9h4v9M11.5 7.5h1M11.5 11h1M11.5 14.5h1"/>',
+    land: '<path d="M3 6.5l6-2.5 6 2.5 6-2.5v13.5l-6 2.5-6-2.5-6 2.5z"/><path d="M9 4v13.5M15 6.5V20"/>',
+    clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.2 2"/>',
+    pause: '<path d="M9 6v12M15 6v12"/>',
+    play: '<path d="M8 5.5l11 6.5-11 6.5z"/>',
+    research: '<path d="M9 3h6M10 3v6.2L4.6 18.4A1.8 1.8 0 006.2 21h11.6a1.8 1.8 0 001.6-2.6L14 9.2V3"/><path d="M7.2 15h9.6"/>',
+    diplomacy: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.8 2.6 2.8 14.4 0 17M12 3.5c-2.8 2.6-2.8 14.4 0 17"/>',
+    menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+    help: '<circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.4a2.5 2.5 0 114.2 1.9c-.9.7-1.8 1.2-1.8 2.7M12 17h.01"/>',
+    orbital: '<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/>',
+    attack: '<path d="M14 4h6v6L9 21l-6-6z"/><path d="M6.5 13.5l4 4"/>',
+    stop: '<rect x="6" y="6" width="12" height="12" rx="2"/>',
+    hold: '<path d="M12 3l7.5 3v6c0 4.6-3.1 7.7-7.5 9.3-4.4-1.6-7.5-4.7-7.5-9.3V6z"/>',
+    repair: '<path d="M15 4.2a4.5 4.5 0 00-5.3 5.9L3.8 16a1.9 1.9 0 002.7 2.7l5.9-5.9a4.5 4.5 0 005.9-5.3l-2.6 2.6-2.4-.3-.3-2.4z"/>',
+    upgrade: '<path d="M12 20V6M6 12l6-6 6 6M5 3.5h14"/>',
+    cancel: '<path d="M6 6l12 12M18 6L6 18"/>',
+    trash: '<path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13"/>',
+    check: '<path d="M5 12.5l4.5 4.5L19 7"/>',
+    warn: '<path d="M12 3.5l9.5 17h-19z"/><path d="M12 10v4.5M12 17.5h.01"/>',
+    info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v6M12 7.5h.01"/>',
+    war: '<path d="M5 5l14 14M19 5L5 19M5 5h3.5M5 5v3.5M19 5h-3.5M19 5v3.5"/>',
+    peace: '<path d="M12 20.5s-7.5-4.6-7.5-10A4.3 4.3 0 0112 7.8a4.3 4.3 0 017.5 2.7c0 5.4-7.5 10-7.5 10z"/>',
+    alliance: '<path d="M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1"/>',
+    neutral: '<circle cx="12" cy="12" r="8.5"/><path d="M8 12h8"/>',
+    star: '<path d="M12 3l2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 16.8l-5.4 2.9 1.1-6.1-4.5-4.2 6.1-.8z"/>',
+    flag: '<path d="M5 21V3.5M5 4h12.5l-2.5 4 2.5 4H5"/>',
+    sword: '<path d="M14.5 3.5H20.5V9.5L9 21 3 15z"/>',
+    target: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.5"/>',
+    speed: '<path d="M4 18a9 9 0 1116 0"/><path d="M12 14l4-5"/>',
+    range: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1"/>',
+    eye: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>',
+    shield: '<path d="M12 3l7.5 3v6c0 4.6-3.1 7.7-7.5 9.3-4.4-1.6-7.5-4.7-7.5-9.3V6z"/>',
+    gear: '<circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/>',
+    close: '<path d="M7 7l10 10M17 7L7 17"/>',
+    chevron: '<path d="M7 10l5 5 5-5"/>',
+    build: '<path d="M3 21h18M6 21V10h12v11M9 21v-5h6v5M4 10l8-6 8 6"/>',
+    bolt: '<path d="M13 2.5L5 13.5h6l-1 8 8-11h-6z"/>',
+  };
+  const ic = (name, cls = '') => `<svg class="ic ${cls}" viewBox="0 0 24 24" aria-hidden="true">${PATHS[name] || ''}</svg>`;
+  function injectIcons(root = document) {
+    root.querySelectorAll('[data-icon]').forEach((el) => { if (!el.dataset.done) { el.innerHTML = ic(el.dataset.icon) + el.innerHTML; el.dataset.done = 1; } });
+  }
+
+  const SHORT = {
+    engineer: 'Engineer', rifleman: 'Rifleman', rocket: 'Rockets', exo: 'Exo Trooper', buggy: 'Buggy', tank: 'Tank', artillery: 'Artillery',
+    hovertank: 'Hover Tank', titan: 'Titan', drone: 'Drone', gunship: 'Gunship', barracks: 'Barracks', factory: 'Factory', hangar: 'Hangar',
+    lab: 'Lab', extractor: 'Extractor', depot: 'Depot', turret: 'Turret', plasmatower: 'Spire', radar: 'Radar',
+  };
+  const ARMOR_FRIENDLY = { inf: 'Infantry', light: 'Light vehicles', heavy: 'Tanks', air: 'Aircraft', bld: 'Buildings' };
+
+  function strengths(w) {
+    if (!w) return { strong: [], weak: [] };
+    const m = DMG[w.type];
+    const classes = ['inf', 'light', 'heavy', 'air', 'bld'].filter((c) => c !== 'air' || w.air).filter((c) => c === 'air' || c === 'bld' || w.ground);
+    return {
+      strong: classes.filter((c) => m[c] >= 1.15).map((c) => ARMOR_FRIENDLY[c]),
+      weak: classes.filter((c) => m[c] <= 0.5).map((c) => ARMOR_FRIENDLY[c]),
+    };
+  }
 
   // ================================================================ settings
   function loadSettings() {
-    try {
-      const s = JSON.parse(localStorage.getItem('gscd.settings') || '{}');
-      Object.assign(settings, s);
-    } catch (e) { /* storage unavailable */ }
+    try { Object.assign(settings, JSON.parse(localStorage.getItem('gscd.settings') || '{}')); } catch (e) { /* storage unavailable */ }
     applySettings();
   }
   function saveSettings() {
@@ -28,14 +90,12 @@ const UI = (() => {
     if (App && App.renderer) App.renderer.shadows = settings.shadows !== false;
   }
 
-  // ================================================================ init / menu
+  // ================================================================ init
   function init(app) {
     App = app;
     loadSettings();
-    document.body.addEventListener('click', (e) => {
-      const b = e.target.closest('button');
-      if (b) Sound.play('click');
-    });
+    injectIcons();
+    document.body.addEventListener('click', (e) => { if (e.target.closest('button')) Sound.play('click'); });
     $('#menu').addEventListener('click', (e) => {
       const act = e.target.closest('[data-act]');
       if (!act) return;
@@ -57,11 +117,13 @@ const UI = (() => {
       if (sp) { App.setSpeed(+sp.dataset.speed); return; }
       const act = e.target.closest('[data-act]');
       if (!act) return;
-      if (act.dataset.act === 'research') openResearch();
-      if (act.dataset.act === 'diplomacy') openDiplomacy();
-      if (act.dataset.act === 'menu') openPause();
+      const a = act.dataset.act;
+      if (a === 'research') openResearch();
+      if (a === 'diplomacy') openDiplomacy();
+      if (a === 'menu') openPause();
+      if (a === 'help') openHelp(true);
+      if (a === 'orbital') App.input.startOrbital();
     });
-    $('#orbital-btn').addEventListener('click', () => App.input.startOrbital());
     $('#card').addEventListener('click', (e) => {
       const b = e.target.closest('.cbtn');
       if (!b || b.classList.contains('empty')) return;
@@ -70,9 +132,20 @@ const UI = (() => {
     $('#card').addEventListener('mousemove', (e) => {
       const b = e.target.closest('.cbtn');
       if (!b || b.classList.contains('empty')) { hideTip(); return; }
-      showTip(cardSlots[+b.dataset.i], e.clientX, e.clientY);
+      tipSlot = +b.dataset.i;
+      showSlotTip(cardSlots[tipSlot], b);
     });
     $('#card').addEventListener('mouseleave', hideTip);
+    // generic [data-tip] tooltips
+    document.addEventListener('mouseover', (e) => {
+      const el = e.target.closest('[data-tip]');
+      if (!el || el.closest('#card')) return;
+      showTextTip(el.dataset.tip, el);
+    });
+    document.addEventListener('mouseout', (e) => {
+      const el = e.target.closest('[data-tip]');
+      if (el && !el.contains(e.relatedTarget)) hideTip();
+    });
     $('#selection').addEventListener('click', onSelectionClick);
     $('#notes').addEventListener('click', (e) => {
       const n = e.target.closest('.note');
@@ -84,6 +157,14 @@ const UI = (() => {
       App.game.dip.respond(+b.dataset.pid, b.dataset.ans === 'yes');
       b.closest('.proposal').remove();
     });
+    $('#guide').addEventListener('click', (e) => {
+      if (e.target.closest('[data-guide=toggle]')) { settings.showGuide = !settings.showGuide; saveSettings(); guideSig = ''; updateGuide(true); }
+    });
+    $('#scoreboard').addEventListener('click', (e) => {
+      if (e.target.closest('.sb-head')) { settings.sbCollapsed = !settings.sbCollapsed; saveSettings(); updateScoreboard(); }
+      const row = e.target.closest('[data-player]');
+      if (row) openDiplomacy();
+    });
     $('#modal').addEventListener('mousedown', (e) => { if (e.target.id === 'modal' && modalKind !== 'end' && modalKind !== 'confirm') closeModal(); });
     buildSetup();
   }
@@ -91,23 +172,69 @@ const UI = (() => {
   function showScreen(id) {
     for (const s of ['menu', 'setup']) $('#' + s).classList.toggle('hidden', s !== id);
     $('#hud').classList.toggle('hidden', id !== 'hud');
+    hideTip();
   }
 
-  // ================================================================ setup
+  // ================================================================ setup (with map previews)
   const setup = { mode: 'conquest', map: 'random', slots: [] };
+  const previewCache = new Map();
+
+  function mapPreview(mapCfg, players, seed, size = 150) {
+    const key = JSON.stringify(mapCfg) + players + ':' + seed;
+    if (previewCache.has(key)) return previewCache.get(key);
+    let url = '';
+    try {
+      const m = MapGen.build({ map: mapCfg, players: new Array(players).fill({}), seed });
+      const c = document.createElement('canvas');
+      c.width = c.height = size;
+      const ctx = c.getContext('2d');
+      const sc = Math.min(size / m.w, size / m.h), ox = (size - m.w * sc) / 2, oy = (size - m.h * sc) / 2;
+      const img = ctx.createImageData(m.w, m.h);
+      for (let i = 0; i < m.w * m.h; i++) {
+        const [r, g, b] = Color.parse(TERRAIN[m.tiles[i]].color);
+        const v = 0.92 + Util.hash2(i % m.w, (i / m.w) | 0, 2) * 0.16;
+        img.data[i * 4] = r * v; img.data[i * 4 + 1] = g * v; img.data[i * 4 + 2] = b * v; img.data[i * 4 + 3] = 255;
+      }
+      const tmp = document.createElement('canvas'); tmp.width = m.w; tmp.height = m.h;
+      tmp.getContext('2d').putImageData(img, 0, 0);
+      ctx.fillStyle = '#07101a'; ctx.fillRect(0, 0, size, size);
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(tmp, ox, oy, m.w * sc, m.h * sc);
+      ctx.fillStyle = '#c78bff';
+      for (const d of m.deposits) ctx.fillRect(ox + d.x * sc, oy + d.y * sc, Math.max(1.5, sc), Math.max(1.5, sc));
+      ctx.fillStyle = '#e9edf1';
+      for (const v of m.villages) ctx.fillRect(ox + (v.x - 1) * sc, oy + (v.y - 1) * sc, Math.max(2.5, sc * 2), Math.max(2.5, sc * 2));
+      m.playerSpawns.forEach((s, i) => {
+        ctx.fillStyle = PLAYER_COLORS[i % 8]; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.arc(ox + s.x * sc, oy + s.y * sc, 4.5, 0, 7); ctx.fill(); ctx.stroke();
+      });
+      url = c.toDataURL();
+    } catch (err) { console.error(err); }
+    previewCache.set(key, url);
+    return url;
+  }
+
   function buildSetup() {
+    const MODE_ICON = { conquest: 'flag', territory: 'land', fog: 'eye' };
     const mc = $('#mode-cards');
-    mc.innerHTML = Object.entries(MODES).map(([k, m]) => `<div class="card" data-mode="${k}"><b>${m.name}</b><small>${m.desc}</small></div>`).join('');
+    mc.innerHTML = Object.entries(MODES).map(([k, m]) => `<div class="card mode-card" data-mode="${k}"><div class="card-ic">${ic(MODE_ICON[k])}</div><b>${m.name}</b><small>${m.desc}</small></div>`).join('');
     mc.addEventListener('click', (e) => { const c = e.target.closest('[data-mode]'); if (c) { setup.mode = c.dataset.mode; renderSetup(); } });
-    const maps = [['random', 'Random Map', 'Procedurally generated. Choose size and terrain below.', '2–8 players']]
+    const maps = [['random', 'Random Map', 'Generated fresh every game. Pick size and terrain below.', '2–8 players']]
       .concat(Object.entries(MapGen.PRESETS).map(([k, p]) => [k, p.name, p.desc, `${p.players} players · ${p.size}`]));
     const mp = $('#map-cards');
-    mp.innerHTML = maps.map(([k, n, d, tag]) => `<div class="card" data-map="${k}"><b>${n}</b><span class="tag">${tag}</span><small>${d}</small></div>`).join('');
+    mp.innerHTML = maps.map(([k, n, d, tag]) => `<div class="card map-card" data-map="${k}"><div class="thumb"><img alt=""></div><div><b>${n}</b><span class="tag">${tag}</span><small>${d}</small></div></div>`).join('');
     mp.addEventListener('click', (e) => { const c = e.target.closest('[data-map]'); if (c) { setup.map = c.dataset.map; renderSetup(); } });
+    for (const id of ['#opt-size', '#opt-style', '#opt-villages']) $(id).addEventListener('change', () => renderSetup());
+    $('#opt-seed').addEventListener('change', () => renderSetup());
+    // preset previews are drawn lazily so the menu opens instantly
+    setTimeout(() => {
+      for (const [k, p] of Object.entries(MapGen.PRESETS)) {
+        const img = mp.querySelector(`[data-map="${k}"] img`);
+        if (img) img.src = mapPreview({ kind: 'preset', id: k }, p.players, 1);
+      }
+    }, 50);
     const names = Util.rng(Date.now() & 0xffff).shuffle(FACTION_NAMES.slice());
-    for (let i = 0; i < 8; i++) {
-      setup.slots.push({ type: i === 0 ? 'human' : i < 4 ? 'normal' : 'closed', name: i === 0 ? 'Player' : names[i], color: PLAYER_COLORS[i] });
-    }
+    for (let i = 0; i < 8; i++) setup.slots.push({ type: i === 0 ? 'human' : i < 4 ? 'normal' : 'closed', name: i === 0 ? 'Player' : names[i], color: PLAYER_COLORS[i] });
     $('#slots').addEventListener('change', (e) => {
       const r = e.target.closest('.slot'); if (!r) return;
       const i = +r.dataset.i;
@@ -143,10 +270,17 @@ const UI = (() => {
       const closed = s.type === 'closed';
       if (!closed) open++;
       const sel = i === 0 ? '<select disabled><option>You</option></select>'
-        : `<select ${avail ? '' : 'disabled'}>${['closed', 'easy', 'normal', 'hard', 'brutal'].map((t) => `<option value="${t}" ${s.type === t ? 'selected' : ''}>${t === 'closed' ? (avail ? 'Closed' : 'Unavailable') : 'AI ' + AI_DIFF[t].label}</option>`).join('')}</select>`;
-      return `<div class="slot ${closed ? 'closed' : ''}" data-i="${i}"><span class="num">${i + 1}</span><input type="text" value="${esc(s.name)}" ${closed ? 'disabled' : ''}>${sel}<div class="swatch" style="background:${s.color}"></div></div>`;
+        : `<select class="diff-${s.type}" ${avail ? '' : 'disabled'}>${['closed', 'easy', 'normal', 'hard', 'brutal'].map((t) => `<option value="${t}" ${s.type === t ? 'selected' : ''}>${t === 'closed' ? (avail ? 'Empty slot' : 'Map is full') : 'AI · ' + AI_DIFF[t].label}</option>`).join('')}</select>`;
+      return `<div class="slot ${closed ? 'closed' : ''} ${i === 0 ? 'you' : ''}" data-i="${i}"><div class="swatch" style="background:${s.color}" data-tip="Click to change color"></div><input type="text" value="${esc(s.name)}" ${closed ? 'disabled' : ''}>${sel}</div>`;
     }).join('');
-    $('#slot-count').textContent = `(${open}/${max})`;
+    $('#slot-count').textContent = `${open} of ${max}`;
+    // random map preview
+    const rimg = $('#map-cards [data-map="random"] img');
+    if (rimg) {
+      const seedTxt = $('#opt-seed').value.trim();
+      rimg.src = mapPreview({ kind: 'random', size: $('#opt-size').value, style: $('#opt-style').value, villages: $('#opt-villages').value }, Math.max(2, open), seedTxt ? hashSeed(seedTxt) : 7);
+    }
+    $('#setup-summary').innerHTML = `${ic('flag')} <b>${MODES[setup.mode].name}</b> on <b>${setup.map === 'random' ? 'a random ' + $('#opt-size').value + ' map' : MapGen.PRESETS[setup.map].name}</b> with <b>${open}</b> nations`;
   }
 
   function showSetup() { renderSetup(); showScreen('setup'); }
@@ -164,15 +298,14 @@ const UI = (() => {
       name: s.name, color: s.color, type: s.type === 'human' ? 'human' : 'ai', difficulty: s.type === 'human' ? undefined : s.type,
     }));
     if (players.length < 2) { flashHint('Add at least one AI opponent.'); Sound.play('error'); return; }
-    const cfg = {
+    App.startGame({
       mode: setup.mode,
       map: setup.map === 'random'
         ? { kind: 'random', size: $('#opt-size').value, style: $('#opt-style').value, villages: $('#opt-villages').value }
         : { kind: 'preset', id: setup.map },
       players, startRes: $('#opt-res').value, dipStart: $('#opt-dip').value, alliances: $('#opt-alliances').value === 'yes',
       peaceTime: +$('#opt-peace').value, territoryGoal: +$('#opt-goal').value, seed: hashSeed($('#opt-seed').value.trim()),
-    };
-    App.startGame(cfg);
+    });
   }
 
   function quickBattle() {
@@ -192,11 +325,11 @@ const UI = (() => {
     showScreen('hud');
     closeModal();
     notes = []; $('#notes').innerHTML = ''; $('#proposals').innerHTML = '';
-    cardSig = ''; selSig = '';
+    cardSig = ''; selSig = null; guideSig = ''; guideDone = new Set();
     const g = App.game;
     note(`${MODES[g.mode].name}: ${MODES[g.mode].desc}`, 'info');
-    if (g.cfg.peaceTime > 0 && g.cfg.dipStart !== 'war') note(`Peace period: no wars can be declared for ${Math.round(g.cfg.peaceTime / 60)} minutes. Expand quickly!`, 'warn');
-    note('Tip: send units to grey villages to capture them. Select an Engineer to build.', 'info');
+    updateGuide(true);
+    updateScoreboard();
   }
 
   // ================================================================ HUD update
@@ -205,59 +338,84 @@ const UI = (() => {
     if (!g) return;
     hudT -= dt; sbT -= dt;
     if (hintT > 0) { hintT -= dt; if (hintT <= 0) $('#hint').classList.add('hidden'); }
-    for (const n of notes) { n.t -= dt; if (n.t <= 0 && !n.gone) { n.gone = true; n.el.style.opacity = 0; setTimeout(() => n.el.remove(), 600); } }
+    for (const n of notes) { n.t -= dt; if (n.t <= 0 && !n.gone) { n.gone = true; n.el.classList.add('out'); setTimeout(() => n.el.remove(), 500); } }
     notes = notes.filter((n) => n.t > -1);
+    updateHoverTip();
     if (hudT > 0) return;
     hudT = 0.12;
     const me = g.humanId, p = g.players[me];
     if (p) {
       $('#r-credits').textContent = Util.fmt(p.credits);
-      $('#r-cinc').textContent = '+' + p.incomeC.toFixed(1);
+      $('#r-cinc').textContent = '+' + p.incomeC.toFixed(1) + '/s';
       $('#r-xenite').textContent = Util.fmt(p.xenite);
-      $('#r-xinc').textContent = '+' + p.incomeX.toFixed(1);
+      $('#r-xinc').textContent = '+' + p.incomeX.toFixed(1) + '/s';
       const pu = g.popUsed(me);
-      $('#r-pop').textContent = pu + '/' + p.popCap;
-      $('#r-pop').style.color = pu >= p.popCap ? 'var(--bad)' : '';
+      $('#r-pop').textContent = pu + ' / ' + p.popCap;
+      $('#res-pop').classList.toggle('full', pu >= p.popCap);
       $('#r-cities').textContent = p.cities;
       $('#r-terr').textContent = (p.terr * 100).toFixed(1) + '%';
       const ob = $('#orbital-btn');
       if (g.has(me, 'orbital') && p.alive) {
         ob.classList.remove('hidden');
         const cd = p.orbitalReady - g.time;
-        ob.textContent = cd > 0 ? `Orbital ${Math.ceil(cd)}s` : 'Orbital (O)';
+        $('#orb-label').textContent = cd > 0 ? `Orbital ${Math.ceil(cd)}s` : 'Orbital Strike';
         ob.disabled = cd > 0;
       } else ob.classList.add('hidden');
     }
     $('#r-time').textContent = Util.fmtTime(g.time);
     document.querySelectorAll('[data-speed]').forEach((b) => b.classList.toggle('active', +b.dataset.speed === App.speed));
     $('#dip-badge').classList.toggle('hidden', !g.dip.proposals.some((pr) => pr.to === me));
+    updateBanner();
     updateProposals();
     updateCard();
     updateSelection();
-    if (sbT <= 0) { sbT = 0.5; updateScoreboard(); if (modalRefresh) modalRefresh(); }
+    if (sbT <= 0) { sbT = 0.5; updateScoreboard(); updateGuide(); if (modalRefresh) modalRefresh(); }
   }
 
-  function relClass(r) { return r; }
+  function updateBanner() {
+    const g = App.game, el = $('#banner');
+    let html = '', cls = '';
+    if (g.dip.peaceLocked()) {
+      html = `${ic('peace')} <b>Peace period</b> ${Util.fmtTime(g.cfg.peaceTime - g.time)} — nobody can declare war yet. Grab villages while you can!`;
+      cls = 'calm';
+    } else if (g.mode === 'territory') {
+      const hold = g.players.filter((p) => p.alive && p.holdTime > 0).sort((a, b) => b.holdTime - a.holdTime)[0];
+      if (hold) {
+        const mine = g.coalition(hold.id).includes(g.humanId);
+        const names = g.coalition(hold.id).map((id) => g.players[id].name).join(' + ');
+        html = `${ic('clock')} <b>${esc(names)}</b> ${mine ? 'hold' : 'holds'} the goal — <b>${60 - hold.holdTime}s</b> ${mine ? 'to victory!' : 'until they win. Take land back!'}`;
+        cls = mine ? 'good' : 'bad';
+      }
+    }
+    el.innerHTML = html;
+    el.className = cls;
+    el.classList.toggle('hidden', !html);
+  }
 
   function updateScoreboard() {
     const g = App.game, me = g.humanId;
     const terr = g.mode === 'territory';
     const goal = (g.cfg.territoryGoal || 50) / 100;
-    let html = `<div class="sb-title"><span>${MODES[g.mode].name}</span><span>${terr ? 'Goal ' + Math.round(goal * 100) + '%' : 'Cities'}</span></div>`;
-    const ps = g.players.slice().sort((a, b) => (b.alive - a.alive) || (b.cities - a.cities) || (b.terr - a.terr));
-    let hold = null;
-    for (const p of ps) {
-      const r = me >= 0 ? g.dip.get(me, p.id) : 'neutral';
-      html += `<div class="sb-row ${p.alive ? '' : 'dead'}"><span class="dot" style="background:${p.color}"></span><span>${esc(p.name)}${p.isHuman ? '' : ` <span class="muted">${AI_DIFF[p.difficulty].label[0]}</span>`}</span><span>${terr ? (p.terr * 100).toFixed(0) + '%' : p.cities}</span><span class="rel ${relClass(r)}">${REL_LABEL[r]}</span></div>`;
-      if (terr && p.alive) html += `<div class="sb-bar"><i style="width:${Math.min(100, p.terr / goal * 100)}%;background:${p.color}"></i><span class="goal" style="left:100%"></span></div>`;
-      if (p.holdTime > 0 && p.alive && (!hold || p.holdTime > hold.holdTime)) hold = p;
+    const REL_IC = { war: 'war', peace: 'peace', alliance: 'alliance', neutral: 'neutral', self: 'star' };
+    const objective = g.mode === 'territory' ? `Hold ${Math.round(goal * 100)}% of the land for 60s` : g.mode === 'fog' ? 'Capture every rival city — under fog' : 'Capture every rival city';
+    let html = `<div class="sb-head"><span>${ic('flag')} Nations</span><span class="sb-obj">${objective}</span>${ic('chevron', 'chev')}</div>`;
+    if (!settings.sbCollapsed) {
+      html += '<div class="sb-rows">';
+      const ps = g.players.slice().sort((a, b) => (b.alive - a.alive) || (terr ? b.terr - a.terr : b.cities - a.cities));
+      for (const p of ps) {
+        const r = me >= 0 ? g.dip.get(me, p.id) : 'neutral';
+        const val = terr ? (p.terr * 100).toFixed(0) + '%' : p.cities;
+        html += `<div class="sb-row ${p.alive ? '' : 'dead'} ${p.id === me ? 'me' : ''}" data-player="${p.id}" data-tip="${p.id === me ? 'Your nation' : 'Click to open Diplomacy'}">
+          <span class="sb-color" style="background:${p.color}"></span>
+          <span class="sb-name">${esc(p.name)}${p.isHuman ? '' : `<em>${AI_DIFF[p.difficulty].label}</em>`}</span>
+          <span class="sb-val">${terr ? '' : ic('city')}${val}</span>
+          <span class="rel ${r}">${ic(REL_IC[r])}${p.alive ? (r === 'self' ? 'You' : REL_LABEL[r]) : 'Out'}</span></div>`;
+        if (terr && p.alive) html += `<div class="sb-bar"><i style="width:${Math.min(100, p.terr / goal * 100)}%;background:${p.color}"></i></div>`;
+      }
+      html += '</div>';
     }
-    if (hold) {
-      const co = g.coalition(hold.id).map((id) => g.players[id].name).join(' + ');
-      html += `<div class="sb-hold">${esc(co)} holds the goal: ${60 - hold.holdTime}s</div>`;
-    }
-    if (g.dip.peaceLocked()) html += `<div class="sb-hold" style="color:var(--accent)">Peace period: ${Util.fmtTime(g.cfg.peaceTime - g.time)}</div>`;
     $('#scoreboard').innerHTML = html;
+    $('#scoreboard').classList.toggle('collapsed', !!settings.sbCollapsed);
   }
 
   function updateProposals() {
@@ -270,35 +428,91 @@ const UI = (() => {
         el = document.createElement('div');
         el.className = 'proposal'; el.dataset.prop = pr.id;
         const from = g.players[pr.from];
-        el.innerHTML = `<div><span class="who" style="color:${from.color}">${esc(from.name)}</span> proposes ${pr.kind === 'peace' ? 'a <b>Peace Treaty</b>' : 'an <b>Alliance</b>'}.<div class="timer-bar"></div></div>
-          <button class="btn small good" data-pid="${pr.id}" data-ans="yes">Accept</button><button class="btn small danger" data-pid="${pr.id}" data-ans="no">Decline</button>`;
+        const what = pr.kind === 'peace' ? '<b>Peace Treaty</b> — no fighting, and both of you earn trade income' : '<b>Alliance</b> — shared vision, and you win together';
+        el.innerHTML = `<div class="prop-ic ${pr.kind}">${ic(pr.kind === 'peace' ? 'peace' : 'alliance')}</div><div class="prop-text"><span class="who" style="color:${from.color}">${esc(from.name)}</span> offers a ${what}.<div class="timer-bar"><i></i></div></div>
+          <button class="btn small good" data-pid="${pr.id}" data-ans="yes">${ic('check')}Accept</button><button class="btn small" data-pid="${pr.id}" data-ans="no">Decline</button>`;
         box.appendChild(el);
       }
-      el.querySelector('.timer-bar').style.width = Math.max(0, (pr.expires - g.time) / 30 * 100) + '%';
+      el.querySelector('.timer-bar i').style.width = Math.max(0, (pr.expires - g.time) / 30 * 100) + '%';
     }
     box.querySelectorAll('.proposal').forEach((el) => { if (!g.dip.proposals.some((p) => p.id === +el.dataset.prop)) el.remove(); });
   }
 
+  // ================================================================ beginner guide
+  function guideSteps(g, me) {
+    const own = (type) => g.buildings.some((b) => !b.dead && b.owner === me && b.type === type);
+    const p = g.players[me];
+    const army = g.units.filter((u) => !u.dead && u.owner === me && u.def.weapon).length;
+    const goal = g.mode === 'territory'
+      ? { title: `Control ${g.cfg.territoryGoal || 50}% of the land`, how: 'Capture and grow cities to spread your borders. Hold the goal for 60 seconds — allies count too.' }
+      : { title: 'Conquer your rivals', how: 'Declare war (F3), bombard an enemy city below 25% HP, then walk infantry in to capture it.' };
+    return [
+      { title: 'Build a Barracks', how: `Select an <b>Engineer</b>, press <kbd>Q</kbd>, then click inside your borders.`, done: own('barracks') },
+      { title: 'Capture a village', how: 'Select soldiers or Engineers and <b>right-click a grey village</b>. Engineers capture fastest.', done: p.cities >= 2 },
+      { title: 'Mine Xenite', how: `Build an <b>Extractor</b> (<kbd>T</kbd>) on a glowing purple crystal inside your borders.`, done: own('extractor') },
+      { title: 'Train 6 soldiers', how: `Select the Barracks and press <kbd>Q</kbd> to train Riflemen. Right-click the ground to set a rally point.`, done: army >= 6 },
+      { title: 'Grow a city', how: `Select a city and press <kbd>W</kbd>. Bigger cities earn more, claim more land and get guns.`, done: g.buildings.some((b) => !b.dead && b.isCity && b.owner === me && b.level >= 3) },
+      { title: 'Research a technology', how: `Build a <b>Research Lab</b> (<kbd>R</kbd>), then open Research with <kbd>F2</kbd>.`, done: p.techs.size > 0 || p.researching.size > 0 },
+      { title: 'Make a friend', how: `Open Diplomacy (<kbd>F3</kbd>) and offer <b>Peace</b> — treaties pay trade income.`, done: g.dip.treatyCount(me) > 0 },
+      { title: goal.title, how: goal.how, done: false, final: true },
+    ];
+  }
+
+  function updateGuide(force) {
+    const g = App.game, me = g.humanId, el = $('#guide');
+    if (me < 0 || g.humanDefeated) { el.classList.add('hidden'); return; }
+    el.classList.remove('hidden');
+    const steps = guideSteps(g, me);
+    steps.forEach((s, i) => {
+      if (s.done && !guideDone.has(i)) {
+        guideDone.add(i);
+        if (!force && guideSig) { note(`Step complete: ${s.title}`, 'good'); Sound.play('complete'); }
+      }
+      if (guideDone.has(i)) s.done = true; // once done, stays done
+    });
+    const doneN = steps.filter((s) => s.done).length;
+    const cur = steps.findIndex((s) => !s.done);
+    const sig = settings.showGuide + ':' + steps.map((s) => (s.done ? 1 : 0)).join('');
+    if (sig === guideSig && !force) return;
+    guideSig = sig;
+    if (!settings.showGuide) {
+      el.className = 'mini';
+      el.innerHTML = `<button class="guide-open" data-guide="toggle">${ic('help')} Next steps <span>${doneN}/${steps.length - 1}</span></button>`;
+      return;
+    }
+    el.className = '';
+    let html = `<div class="guide-head"><span>${ic('flag')} Next steps</span><span class="guide-prog"><i style="width:${doneN / (steps.length - 1) * 100}%"></i></span><span class="guide-n">${doneN}/${steps.length - 1}</span><button class="iconbtn" data-guide="toggle" data-tip="Hide guide">${ic('close')}</button></div>`;
+    html += '<ol class="guide-list">';
+    steps.forEach((s, i) => {
+      const state = s.done ? 'done' : i === cur ? 'cur' : 'todo';
+      if (state === 'todo' && i > cur + 2 && !s.final) return;
+      html += `<li class="${state}"><span class="gdot">${s.done ? ic('check') : s.final ? ic('flag') : i + 1}</span><div><b>${s.title}</b>${state === 'cur' ? `<p>${s.how}</p>` : ''}</div></li>`;
+    });
+    html += '</ol>';
+    el.innerHTML = html;
+  }
+
   // ================================================================ notifications
+  const NOTE_IC = { info: 'info', good: 'check', warn: 'warn', bad: 'war' };
   function note(text, kind = 'info', pos = null, world = false) {
     const el = document.createElement('div');
     el.className = `note ${kind} ${world ? 'world' : ''}`;
-    el.textContent = text;
+    el.innerHTML = `${ic(world ? 'diplomacy' : NOTE_IC[kind] || 'info')}<span>${esc(text)}</span>${pos ? '<em>Go</em>' : ''}`;
     if (pos) { el.dataset.x = pos.x; el.dataset.y = pos.y; el.title = 'Click to jump there'; }
-    $('#notes').appendChild(el);
-    notes.push({ el, t: world ? 6 : 8 });
-    while (notes.length > 7) { const n = notes.shift(); n.el.remove(); }
+    $('#notes').prepend(el);
+    notes.push({ el, t: world ? 7 : 9 });
+    while (notes.length > 5) { const n = notes.shift(); n.el.remove(); }
   }
 
   function flashHint(text, t = 2.5) {
     const h = $('#hint');
-    h.textContent = text; h.classList.remove('hidden');
+    h.innerHTML = ic('info') + esc(text); h.classList.remove('hidden');
     hintT = t;
   }
   function setHint(text) {
     const h = $('#hint');
     if (!text) { if (hintT <= 0) h.classList.add('hidden'); return; }
-    h.textContent = text; h.classList.remove('hidden'); hintT = 0.2;
+    h.innerHTML = ic('target') + esc(text) + ' <kbd>Esc</kbd> cancels'; h.classList.remove('hidden'); hintT = 0.2;
   }
 
   function onEvent(e) {
@@ -315,121 +529,181 @@ const UI = (() => {
       Sound.play('defeat');
     } else if (e.t === 'diplo') {
       if (modalKind === 'diplomacy' && modalRefresh) modalRefresh();
+      sbT = 0;
     }
   }
 
-  // ================================================================ tooltip
+  // ================================================================ tooltips
+  function placeTip(tip, anchor) {
+    tip.classList.remove('hidden');
+    const r = tip.getBoundingClientRect(), a = anchor.getBoundingClientRect();
+    let x = a.left + a.width / 2 - r.width / 2, y = a.top - r.height - 10;
+    if (y < 46) y = a.bottom + 10;
+    tip.style.left = Util.clamp(x, 8, window.innerWidth - r.width - 8) + 'px';
+    tip.style.top = y + 'px';
+  }
   function costHtml(cost, pop, time) {
     let h = '<div class="cost">';
-    if (cost) { h += `<span class="c">● ${cost.c}</span>`; if (cost.x) h += `<span class="x">◆ ${cost.x}</span>`; }
-    if (pop) h += `<span class="p">⚑ ${pop}</span>`;
-    if (time) h += `<span class="tm">⏱ ${time}s</span>`;
+    if (cost) { h += `<span class="c">${ic('credits')}${cost.c}</span>`; if (cost.x) h += `<span class="x">${ic('xenite')}${cost.x}</span>`; }
+    if (pop) h += `<span class="p">${ic('pop')}${pop}</span>`;
+    if (time) h += `<span class="tm">${ic('clock')}${time}s</span>`;
     return h + '</div>';
   }
-  function showTip(slot, x, y) {
+  function showSlotTip(slot, anchor) {
     if (!slot) return;
     const tip = $('#tooltip');
-    tip.innerHTML = `<h4>${esc(slot.title)} <span class="muted">[${slot.key}]</span></h4>${slot.cost || slot.pop || slot.time ? costHtml(slot.cost, slot.pop, slot.time) : ''}<div class="desc">${slot.desc || ''}</div>${slot.locked ? `<div class="req">${esc(slot.locked)}</div>` : ''}`;
-    tip.classList.remove('hidden');
-    const r = tip.getBoundingClientRect();
-    tip.style.left = Math.min(window.innerWidth - r.width - 8, x + 12) + 'px';
-    tip.style.top = Math.max(8, y - r.height - 12) + 'px';
+    tip.innerHTML = `<h4>${esc(slot.title)}<kbd>${slot.key}</kbd></h4>${slot.cost || slot.pop || slot.time ? costHtml(slot.cost, slot.pop, slot.time) : ''}<div class="desc">${slot.desc || ''}</div>${slot.locked ? `<div class="req">${ic('warn')}${esc(slot.locked)}</div>` : slot.poor ? `<div class="req">${ic('warn')}Not enough resources yet</div>` : ''}`;
+    placeTip(tip, anchor);
   }
-  function hideTip() { $('#tooltip').classList.add('hidden'); }
+  function showTextTip(text, anchor) {
+    const tip = $('#tooltip');
+    tip.innerHTML = `<div class="desc">${text}</div>`;
+    placeTip(tip, anchor);
+  }
+  function hideTip() { $('#tooltip').classList.add('hidden'); tipSlot = -1; }
+
+  function updateHoverTip() {
+    const g = App.game, inp = App.input, el = $('#hovertip');
+    const e = inp.hover;
+    if (!e || inp.m.down || inp.mode || !inp.m.inside || UI.isModalOpen()) { el.classList.add('hidden'); return; }
+    const me = g.humanId;
+    const owner = e.owner;
+    const p = owner >= 0 ? g.players[owner] : null;
+    const rel = owner >= 0 && me >= 0 ? g.dip.get(me, owner) : null;
+    let title = e.isCity ? e.name + (e.capital ? ' ★' : '') : e.def.name;
+    let who = '', hint = '';
+    if (owner < 0) { who = 'Neutral village'; hint = 'Right-click with soldiers or Engineers to capture.'; }
+    else if (owner === me) {
+      who = 'Yours';
+      if (e.isCity) hint = `Level ${e.level} — select it to train Engineers or grow it.`;
+      else if (e.kind === 'building' && !e.built) hint = 'Under construction — needs an Engineer.';
+    } else {
+      who = `<span style="color:${p.color}">${esc(p.name)}</span> · ${rel === 'war' ? '<b class="bad">At war</b>' : REL_LABEL[rel]}`;
+      if (rel === 'war') hint = e.isCity ? (e.hp <= e.maxHp * 0.25 ? 'Weakened! Walk infantry in to capture it.' : 'Bombard below 25% HP, then capture with infantry.') : 'Right-click with units to attack.';
+      else if (rel === 'alliance') hint = 'Your ally.';
+      else hint = 'Attacking them will declare war.';
+    }
+    const hp = Math.round(e.hp / e.maxHp * 100);
+    el.innerHTML = `<b>${esc(title)}</b><span class="ht-who">${who}</span>${owner >= 0 ? `<span class="ht-hp"><i style="width:${hp}%"></i></span>` : ''}${hint ? `<span class="ht-hint">${hint}</span>` : ''}`;
+    el.classList.remove('hidden');
+    el.style.left = Math.min(window.innerWidth - el.offsetWidth - 8, inp.m.sx + 18) + 'px';
+    el.style.top = Math.max(48, inp.m.sy - el.offsetHeight - 12) + 'px';
+  }
 
   // ================================================================ command card
   function unitStatsDesc(def) {
     const w = def.weapon;
     let s = esc(def.desc);
-    if (w) s += `<br><span class="muted">${ARMOR_NAMES[def.armor]} armor · ${w.dmg} ${w.type} dmg · range ${w.range}${w.air ? (w.ground ? ' · hits air' : ' · air only') : ' · ground only'}</span>`;
+    if (w) {
+      const st = strengths(w);
+      s += `<div class="tt-stats"><span>${ic('sword')}${w.dmg} dmg</span><span>${ic('range')}Range ${w.range}</span><span>${ic('shield')}${ARMOR_NAMES[def.armor]}</span></div>`;
+      if (st.strong.length) s += `<div class="tt-good">${ic('check')}Strong vs ${st.strong.join(', ')}</div>`;
+      if (st.weak.length) s += `<div class="tt-bad">${ic('warn')}Weak vs ${st.weak.join(', ')}</div>`;
+      if (!w.air) s += `<div class="tt-bad">${ic('warn')}Cannot shoot aircraft</div>`;
+    }
     return s;
   }
 
   function buildCard() {
     const g = App.game, me = g.humanId, inp = App.input;
     const slots = new Array(15).fill(null);
+    slots.title = 'Commands';
     if (me < 0 || g.humanDefeated) return slots;
     const own = inp.selected().filter((e) => e.owner === me);
-    if (!own.length) return slots;
+    if (!own.length) { slots.title = inp.selected().length ? 'Not yours' : 'Commands'; return slots; }
     const p = g.players[me];
     const units = own.filter((e) => e.kind === 'unit');
-    const put = (i, s) => { slots[i] = Object.assign({ key: CARD_KEYS[i] }, s); };
+    const put = (i, s) => { slots[i] = Object.assign({ key: CARD_KEYS[i], label: s.title }, s); };
     if (units.length) {
       const armed = units.some((u) => u.def.weapon);
       const engs = units.filter((u) => u.def.builder);
+      slots.title = engs.length === units.length ? 'Engineer · Build' : engs.length ? 'Army & Engineers' : 'Army orders';
       if (armed) {
-        put(5, { glyph: '⚔', title: 'Attack Move', desc: 'Move and engage any enemies on the way. Click a target location.', active: inp.mode === 'amove', action: () => inp.setMode('amove') });
-        put(7, { glyph: '⛨', title: 'Hold Position', desc: 'Stay in place and only fire at enemies in range.', action: () => { g.cmdHold(me, units.map((u) => u.id)); Sound.play('move'); } });
+        put(5, { svg: 'attack', title: 'Attack Move', label: 'Attack', desc: 'Move to a spot and fight every enemy on the way. Press <kbd>A</kbd>, then left-click the ground.', active: inp.mode === 'amove', action: () => inp.setMode('amove') });
+        put(7, { svg: 'hold', title: 'Hold Position', label: 'Hold', desc: 'Stay put and only shoot enemies in range.', action: () => { g.cmdHold(me, units.map((u) => u.id)); Sound.play('move'); } });
       }
-      put(6, { glyph: '■', title: 'Stop', desc: 'Cancel current orders.', action: () => { g.cmdStop(me, units.map((u) => u.id)); } });
+      put(6, { svg: 'stop', title: 'Stop', label: 'Stop', desc: 'Cancel current orders.', action: () => { g.cmdStop(me, units.map((u) => u.id)); } });
       if (engs.length) {
         const order = [['barracks', 0], ['factory', 1], ['hangar', 2], ['lab', 3], ['extractor', 4], ['depot', 10], ['turret', 11], ['plasmatower', 12], ['radar', 13]];
         for (const [type, i] of order) {
           const def = BUILDINGS[type];
-          const locked = def.tech && !g.has(me, def.tech) ? `Requires ${TECHS[def.tech].name}` : null;
+          const locked = def.tech && !g.has(me, def.tech) ? `Research ${TECHS[def.tech].name} first` : null;
           put(i, {
-            icon: Sprites.icon(type, p.color), title: def.name, desc: esc(def.desc) + (def.weapon ? `<br><span class="muted">${def.weapon.dmg} dmg · range ${def.weapon.range}</span>` : ''),
+            icon: Sprites.icon(type, p.color), title: def.name, label: SHORT[type],
+            desc: esc(def.desc) + (def.weapon ? `<div class="tt-stats"><span>${ic('sword')}${def.weapon.dmg} dmg</span><span>${ic('range')}Range ${def.weapon.range}</span></div>` : '') + '<div class="tt-note">Click, then place it inside your borders. Hold Shift to place several.</div>',
             cost: def.cost, time: def.buildTime, locked, poor: !g.canAfford(me, def.cost), active: inp.mode === 'place' && inp.placeType === type,
             action: () => { if (locked) { flashHint(locked); Sound.play('error'); return; } inp.startPlacement(type); },
           });
         }
-        put(8, { glyph: '✚', title: 'Repair', desc: 'Repair a damaged friendly building or city, or help finish construction.', active: inp.mode === 'repair', action: () => inp.setMode('repair') });
+        put(8, { svg: 'repair', title: 'Repair', label: 'Repair', desc: 'Click a damaged building or city to repair it, or an unfinished one to help build it.', active: inp.mode === 'repair', action: () => inp.setMode('repair') });
       }
       return slots;
     }
     const b = own[0];
     const same = own.filter((e) => e.type === b.type && e.built);
+    slots.title = b.isCity ? 'City · Train & Grow' : b.def.produces ? `${b.def.name} · Train` : b.def.name;
     if (!b.built) {
-      put(14, { glyph: '✖', title: 'Cancel Construction', desc: 'Cancel and refund 75% of the cost.', action: () => { g.cmdDemolish(me, b.id); } });
+      slots.title = 'Under construction';
+      put(14, { svg: 'cancel', title: 'Cancel Construction', label: 'Cancel', desc: 'Stop building and get 75% of the cost back.', action: () => { g.cmdDemolish(me, b.id); } });
       return slots;
     }
     const train = (type) => {
       const best = same.filter((x) => !(x.isCity && x.upgrade)).sort((a, c) => a.queue.length - c.queue.length)[0];
-      if (!best) { flashHint('Busy upgrading'); Sound.play('error'); return; }
+      if (!best) { flashHint('This city is busy growing'); Sound.play('error'); return; }
       const r = g.cmdTrain(me, best.id, type);
       if (!r.ok) { flashHint(r.reason || 'Cannot train'); Sound.play('error'); } else Sound.play('build');
     };
-    const prod = b.def.produces || [];
-    prod.forEach((type, i) => {
+    (b.def.produces || []).forEach((type, i) => {
       const def = UNITS[type];
-      const locked = def.tech && !g.has(me, def.tech) ? `Requires ${TECHS[def.tech].name}` : null;
+      const locked = def.tech && !g.has(me, def.tech) ? `Research ${TECHS[def.tech].name} first` : null;
       const cnt = same.reduce((s, x) => s + x.queue.filter((q) => q.type === type).length, 0);
       put(i, {
-        icon: Sprites.icon(type, p.color), title: def.name, desc: unitStatsDesc(def), cost: def.cost, pop: def.pop, time: def.buildTime,
+        icon: Sprites.icon(type, p.color), title: def.name, label: SHORT[type], desc: unitStatsDesc(def), cost: def.cost, pop: def.pop, time: def.buildTime,
         locked, poor: !g.canAfford(me, def.cost), count: cnt || '', action: () => { if (locked) { flashHint(locked); Sound.play('error'); return; } train(type); },
       });
     });
     if (b.isCity) {
       const nx = g.upgradeInfo(b);
       if (nx) {
-        const locked = nx.tech && !g.has(me, nx.tech) ? `Requires ${TECHS[nx.tech].name}` : b.upgrade ? 'Upgrade in progress' : null;
+        const cur = CITY.levels[b.level];
+        const locked = nx.tech && !g.has(me, nx.tech) ? `Research ${TECHS[nx.tech].name} first` : b.upgrade ? 'Already growing' : null;
         put(1, {
-          glyph: '▲', title: `Grow City to Level ${b.level + 1}`, cost: nx.cost, time: nx.time,
-          desc: `Income ${CITY.levels[b.level].income} → ${nx.income}/s · Pop +${nx.pop - CITY.levels[b.level].pop} · Territory radius ${nx.radius} · HP ${nx.hp}${b.level + 1 >= 2 ? ' · Defensive guns' : ''}. Production pauses while growing.`,
-          locked, poor: !g.canAfford(me, nx.cost), action: () => { const r = g.cmdUpgrade(me, b.id); if (!r.ok) { flashHint(r.reason || 'Cannot upgrade'); Sound.play('error'); } else Sound.play('build'); },
+          svg: 'upgrade', title: `Grow to Level ${b.level + 1}`, label: `Grow Lv${b.level + 1}`, cost: nx.cost, time: nx.time,
+          desc: `<div class="tt-stats"><span>${ic('credits')}+${(nx.income - cur.income).toFixed(1)}/s income</span><span>${ic('pop')}+${nx.pop - cur.pop} pop</span><span>${ic('land')}Borders ${cur.radius}→${nx.radius}</span><span>${ic('shield')}${nx.hp} HP</span></div>${b.level === 1 ? '<div class="tt-good">' + ic('check') + 'Adds defensive guns</div>' : ''}<div class="tt-note">Training pauses while the city grows.</div>`,
+          locked, poor: !g.canAfford(me, nx.cost), action: () => { const r = g.cmdUpgrade(me, b.id); if (!r.ok) { flashHint(r.reason || 'Cannot grow'); Sound.play('error'); } else Sound.play('build'); },
         });
       }
     }
     if (b.type === 'lab') {
-      put(0, { glyph: '⚗', title: 'Research', desc: 'Open the technology tree (F2).', action: () => openResearch() });
-      if (b.research) put(9, { glyph: '✖', title: 'Cancel Research', desc: 'Cancel and refund.', action: () => g.cmdCancelResearch(me, b.id) });
+      put(0, { svg: 'research', title: 'Research', label: 'Research', desc: 'Open the technology tree (F2) to unlock new units and upgrades.', action: () => openResearch() });
+      if (b.research) put(9, { svg: 'cancel', title: 'Cancel Research', label: 'Cancel', desc: 'Stop and get a full refund.', action: () => g.cmdCancelResearch(me, b.id) });
     }
-    if (!b.isCity) put(14, { glyph: '✖', title: 'Demolish', desc: 'Destroy this building. No refund.', action: () => confirm(`Demolish ${b.def.name}?`, () => { for (const x of same) g.cmdDemolish(me, x.id); }) });
+    if (!b.isCity) put(14, { svg: 'trash', title: 'Demolish', label: 'Demolish', desc: 'Destroy this building. No refund.', action: () => confirm(`Demolish ${b.def.name}?`, () => { for (const x of same) g.cmdDemolish(me, x.id); }) });
     return slots;
   }
 
   function updateCard() {
     const g = App.game;
     cardSlots = buildCard();
-    const sig = cardSlots.map((s) => s ? `${s.title}|${s.locked ? 1 : 0}|${s.poor ? 1 : 0}|${s.count}|${s.active ? 1 : 0}` : '-').join(',') + g.players[Math.max(0, g.humanId)].color;
+    const sig = cardSlots.title + cardSlots.map((s) => s ? `${s.title}|${s.locked ? 1 : 0}|${s.poor ? 1 : 0}|${s.count}|${s.active ? 1 : 0}` : '-').join(',') + g.players[Math.max(0, g.humanId)].color;
     if (sig === cardSig) return;
+    const titleChanged = !cardSig.startsWith(cardSlots.title);
     cardSig = sig;
+    $('#card-title').textContent = cardSlots.title;
+    if (cardSlots.every((s) => !s)) {
+      $('#card').innerHTML = `<div class="card-empty">${ic('info')}<span>${cardSlots.title === 'Not yours' ? 'You can only give orders to your own units.' : 'Select a unit or building to see what it can do.'}</span></div>`;
+      hideTip();
+      return;
+    }
     $('#card').innerHTML = cardSlots.map((s, i) => {
-      if (!s) return `<button class="cbtn empty" data-i="${i}"></button>`;
+      if (!s) return `<button class="cbtn empty" data-i="${i}" tabindex="-1"></button>`;
       const cls = ['cbtn', s.locked ? 'locked' : '', s.poor && !s.locked ? 'poor' : '', s.active ? 'on' : ''].join(' ');
-      const inner = s.icon ? `<img src="${s.icon}" alt="">` : `<span class="glyph">${s.glyph}</span>`;
-      return `<button class="${cls}" data-i="${i}"><span class="key">${s.key}</span>${inner}${s.count ? `<span class="cnt">${s.count}</span>` : ''}</button>`;
+      const inner = s.icon ? `<img src="${s.icon}" alt="">` : ic(s.svg, 'cic');
+      const cost = s.cost ? `<span class="ccost">${s.cost.c}${s.cost.x ? `<i>·${s.cost.x}</i>` : ''}</span>` : '';
+      return `<button class="${cls}" data-i="${i}"><kbd>${s.key}</kbd>${s.count ? `<span class="cnt">${s.count}</span>` : ''}${inner}<span class="clabel">${esc(s.label)}</span>${cost}</button>`;
     }).join('');
+    if (titleChanged) hideTip();
+    else if (tipSlot >= 0) { const b = $(`#card .cbtn[data-i="${tipSlot}"]`); if (b && cardSlots[tipSlot]) showSlotTip(cardSlots[tipSlot], b); else hideTip(); }
   }
 
   function runSlot(i) {
@@ -442,17 +716,43 @@ const UI = (() => {
     if (i < 0) return false;
     cardSlots = buildCard();
     if (!cardSlots[i]) return false;
+    const b = $(`#card .cbtn[data-i="${i}"]`);
+    if (b) { b.classList.add('pressed'); setTimeout(() => b.classList.remove('pressed'), 120); }
     runSlot(i);
     cardSig = '';
     return true;
   }
 
   // ================================================================ selection panel
-  function orderText(u) {
-    const o = u.order.type;
-    if (u.target && u.def.weapon) return 'Engaging';
-    return { idle: 'Idle', move: 'Moving', amove: 'Attack-moving', attack: 'Attacking', hold: 'Holding position', build: 'Constructing', repair: 'Repairing' }[o] || o;
+  function statusText(e) {
+    const g = App.game;
+    if (e.kind === 'unit') {
+      const o = e.order.type;
+      if (e.target && e.def.weapon) return `${ic('sword')}Fighting ${e.target.isCity ? e.target.name : e.target.def.name}`;
+      if (o === 'build') return `${ic('build')}Building ${e.order.target ? e.order.target.def.name : ''}`;
+      if (o === 'repair') return `${ic('repair')}Repairing`;
+      return { idle: `${ic('pause')}Waiting for orders — right-click to move`, move: `${ic('play')}Moving`, amove: `${ic('attack')}Advancing, ready to fight`, attack: `${ic('sword')}Attacking`, hold: `${ic('hold')}Holding position` }[o] || o;
+    }
+    if (e.isCity) {
+      if (e.owner < 0) return `${ic('flag')}Neutral village — right-click it with units to capture`;
+      if (e.owner !== g.humanId) return `${ic('city')}Level ${e.level} ${e.capital ? 'capital' : 'city'}`;
+      if (e.upgrade) return `${ic('upgrade')}Growing to level ${e.level + 1}…`;
+      if (e.queue.length) return `${ic('gear')}Training ${UNITS[e.queue[0].type].name}`;
+      return `${ic('city')}Level ${e.level} ${e.capital ? 'capital' : 'city'} — earning credits`;
+    }
+    if (!e.built) {
+      const has = g.units.some((u) => !u.dead && u.order && u.order.target === e);
+      return has ? `${ic('build')}Under construction ${Math.round(e.progress * 100)}%` : `${ic('warn')}Waiting for an Engineer (${Math.round(e.progress * 100)}%)`;
+    }
+    if (e.queue.length) return `${ic('gear')}Training ${UNITS[e.queue[0].type].name}${e.queue.length > 1 ? ` (+${e.queue.length - 1} queued)` : ''}`;
+    if (e.research) return `${ic('research')}Researching ${TECHS[e.research.key].name}`;
+    if (e.def.produces) return `${ic('pause')}Idle — pick a unit to train below`;
+    if (e.type === 'lab') return `${ic('pause')}Idle — open Research (F2)`;
+    if (e.def.onDeposit) return g.terrOwner[e.ty * g.W + e.tx] === e.owner ? `${ic('xenite')}Mining +${e.def.xen} Xenite/s` : `${ic('warn')}Stopped — deposit is outside your borders`;
+    return `${ic('check')}${esc(e.def.desc)}`;
   }
+
+  const chip = (icon, label, val, cls = '') => `<span class="chip ${cls}">${ic(icon)}<em>${label}</em><b>${val}</b></span>`;
 
   function updateSelection() {
     const g = App.game, sel = App.input.selected();
@@ -461,71 +761,102 @@ const UI = (() => {
     if (sig === selSig) return;
     selSig = sig;
     if (!sel.length) {
-      const p = g.players[g.humanId];
-      el.innerHTML = p ? `<div class="sel-sub">Nothing selected.<br>Left-click or drag to select · Right-click to command · Arrows / edges to scroll · Wheel to zoom · [ ] to rotate<br>Press <b>F2</b> for Research, <b>F3</b> for Diplomacy.</div>` : '<div class="sel-sub">Spectating.</div>';
+      el.innerHTML = g.humanId >= 0 && !g.humanDefeated ? `<div class="sel-empty"><div class="sel-empty-title">Nothing selected</div>
+        <div class="tips"><span><kbd>Left-click</kbd> or drag to select</span><span><kbd>Right-click</kbd> to move, attack or capture</span>
+        <span><kbd>Tab</kbd> selects your army</span><span><kbd>H</kbd> jumps to your capital</span><span><kbd>Wheel</kbd> zoom · <kbd>[ ]</kbd> rotate</span><span><kbd>F1</kbd> help</span></div></div>`
+        : '<div class="sel-empty"><div class="sel-empty-title">Spectating</div><div class="tips"><span>Watch the war unfold with full vision.</span></div></div>';
       return;
     }
     if (sel.length > 1) {
-      el.innerHTML = `<div class="sel-sub" style="margin-bottom:6px">${sel.length} selected</div><div class="multi">` + sel.slice(0, 48).map((e) => {
-        const col = e.owner >= 0 ? g.players[e.owner].color : NEUTRAL_COLOR;
-        const k = e.hp / e.maxHp;
-        return `<div class="mu" data-id="${e.id}" title="${esc(e.def.name)}"><img src="${Sprites.icon(e.type, col, 36)}"><i style="width:${k * 34}px;background:${k > 0.6 ? 'var(--good)' : k > 0.3 ? 'var(--warn)' : 'var(--bad)'}"></i></div>`;
-      }).join('') + '</div>';
+      const groups = new Map();
+      for (const e of sel) { const k = e.type; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(e); }
+      const hp = sel.reduce((s, e) => s + e.hp, 0), max = sel.reduce((s, e) => s + e.maxHp, 0);
+      const col = (e) => (e.owner >= 0 ? g.players[e.owner].color : NEUTRAL_COLOR);
+      el.innerHTML = `<div class="sel-multi-head"><b>${sel.length} selected</b><span class="hpbar"><i style="width:${hp / max * 100}%"></i></span><span class="muted">Click a group to select only that type · Shift-click to remove it</span></div><div class="groups">` +
+        [...groups.entries()].map(([type, list]) => {
+          const dmg = list.some((e) => e.hp < e.maxHp * 0.5);
+          return `<div class="grp ${dmg ? 'hurt' : ''}" data-type="${type}" data-tip="${esc(list[0].isCity ? 'Cities' : list[0].def.name)}"><img src="${Sprites.icon(type, col(list[0]), 40)}"><span class="gname">${SHORT[type] || (list[0].isCity ? 'City' : list[0].def.name)}</span><span class="gcnt">×${list.length}</span></div>`;
+        }).join('') + '</div>';
+      const mine = sel.every((e) => e.owner === g.humanId);
+      const engs = sel.filter((e) => e.def.builder).length;
+      const hint = !mine ? '' : engs === sel.length ? 'Pick a building on the right, then click inside your borders to place it.'
+        : sel.some((e) => e.kind === 'building') ? 'Right-click the ground to set a rally point for new units.'
+        : `Right-click to move or attack · <kbd>A</kbd> + click to attack-move · <kbd>Ctrl</kbd>+<kbd>1</kbd> saves this group`;
+      if (hint) el.innerHTML += `<div class="sel-hint">${ic('info')}<span>${hint}</span></div>`;
       return;
     }
     const e = sel[0];
     const col = e.owner >= 0 ? g.players[e.owner].color : NEUTRAL_COLOR;
-    const ownerName = e.owner >= 0 ? g.players[e.owner].name : 'Neutral';
+    const mine = e.owner === g.humanId;
     const k = Math.max(0, e.hp / e.maxHp);
-    const title = e.isCity ? `${esc(e.name)}${e.capital ? ' ★' : ''}` : esc(e.def.name);
-    let sub = e.owner === g.humanId ? '' : `<span style="color:${col}">${esc(ownerName)}</span> · `;
-    if (e.isCity) sub += e.owner < 0 ? 'Neutral village — move ground units here to capture' : `Level ${e.level} ${e.capital ? 'Capital' : 'City'}`;
-    else if (e.kind === 'unit') sub += orderText(e);
-    else sub += e.built ? e.def.desc : `Under construction ${Math.round(e.progress * 100)}%`;
-    let html = `<div class="sel-head"><img src="${Sprites.icon(e.type, col, 56)}"><div><div class="sel-name">${title}</div><div class="sel-sub">${sub}</div>
-      <div class="hpbar"><i style="width:${k * 100}%;background:${k > 0.6 ? 'var(--good)' : k > 0.25 ? 'var(--warn)' : 'var(--bad)'}"></i></div><div class="sel-sub">${Math.ceil(e.hp)} / ${Math.ceil(e.maxHp)} HP</div></div></div>`;
-    html += '<div class="stats">';
+    const title = e.isCity ? `${esc(e.name)}${e.capital ? ' <span class="star">' + ic('star') + '</span>' : ''}` : esc(e.def.name);
+    const ownerTag = mine ? '<span class="otag mine">Yours</span>' : e.owner < 0 ? '<span class="otag neutral">Neutral</span>' : `<span class="otag" style="border-color:${col};color:${col}">${esc(g.players[e.owner].name)}</span>`;
+    let chips = '', side = '';
     if (e.kind === 'unit') {
       const w = e.def.weapon;
-      html += `<span>Armor <b>${ARMOR_NAMES[e.def.armor]}</b></span>`;
-      if (w) html += `<span>Damage <b>${w.dmg}</b> ${w.type}</span><span>Range <b>${w.range}</b></span><span>Targets <b>${w.ground && w.air ? 'Ground+Air' : w.air ? 'Air' : 'Ground'}</b></span>`;
-      html += `<span>Speed <b>${e.def.speed}</b></span><span>Sight <b>${e.def.sight}</b></span>`;
-      if (e.def.capture) html += `<span>Capture <b>${e.def.capture}</b></span>`;
-      if (e.kills) html += `<span>Kills <b>${e.kills}</b></span>`;
+      if (w) chips += chip('sword', 'Damage', w.dmg) + chip('range', 'Range', w.range);
+      chips += chip('shield', 'Armor', ARMOR_NAMES[e.def.armor]) + chip('speed', 'Speed', e.def.speed);
+      if (e.def.capture) chips += chip('flag', 'Capture', e.def.capture + '×');
+      if (e.kills) chips += chip('target', 'Kills', e.kills);
+      if (w) {
+        const st = strengths(w);
+        side = `<div class="matchup">${st.strong.length ? `<div class="good">${ic('check')}Strong vs ${st.strong.join(', ')}</div>` : ''}${st.weak.length ? `<div class="bad">${ic('warn')}Weak vs ${st.weak.join(', ')}</div>` : ''}${!w.air ? `<div class="bad">${ic('warn')}Can't hit aircraft</div>` : ''}</div>`;
+      } else if (e.def.builder) side = `<div class="matchup"><div>${ic('build')}Builds structures (Q–T, Z–V)</div><div>${ic('flag')}Captures villages 2× faster</div></div>`;
     } else if (e.isCity) {
       if (e.owner >= 0) {
         const lv = CITY.levels[e.level];
-        html += `<span>Income <b>${(lv.income + (e.capital ? CITY.capitalIncome : 0)).toFixed(1)}/s</b></span><span>Pop <b>+${lv.pop + (e.capital ? CITY.capitalPop : 0)}</b></span><span>Radius <b>${lv.radius}</b></span>`;
-        if (e.hp <= e.maxHp * 0.25) html += `<span style="color:var(--bad)"><b>Capturable!</b></span>`;
+        chips += chip('credits', 'Income', '+' + (lv.income + (e.capital ? CITY.capitalIncome : 0)).toFixed(1) + '/s', 'c') + chip('pop', 'Supports', lv.pop + (e.capital ? CITY.capitalPop : 0)) + chip('land', 'Borders', lv.radius) + chip('star', 'Level', e.level + ' / 5');
       }
       if (e.capture.progress > 0) {
-        const cp = g.players[e.capture.owner];
-        html += `<span>Capture <b style="color:${cp ? cp.color : '#fff'}">${Math.round(e.capture.progress / (e.owner < 0 ? 8 : 12) * 100)}%</b></span>`;
-      }
-      if (e.upgrade) html += `<span>Growing <b>${Math.round((1 - e.upgrade.t / e.upgrade.total) * 100)}%</b></span>`;
+        const cp = g.players[e.capture.owner], need = e.owner < 0 ? 8 : 12;
+        side = `<div class="capture"><span>${ic('flag')}Being captured by <b style="color:${cp ? cp.color : '#fff'}">${cp ? esc(cp.name) : '?'}</b></span><span class="hpbar"><i style="width:${e.capture.progress / need * 100}%;background:${cp ? cp.color : '#fff'}"></i></span></div>`;
+      } else if (e.owner >= 0 && !mine && e.hp <= e.maxHp * 0.25) side = `<div class="capture bad">${ic('warn')}Weakened — infantry can capture it now!</div>`;
+      else if (e.upgrade) side = `<div class="capture"><span>${ic('upgrade')}Growing — ${Math.ceil(e.upgrade.t)}s left</span><span class="hpbar"><i style="width:${(1 - e.upgrade.t / e.upgrade.total) * 100}%;background:var(--warn)"></i></span></div>`;
     } else if (e.def.weapon) {
-      html += `<span>Damage <b>${e.def.weapon.dmg}</b></span><span>Range <b>${(g.weaponRange(e, e.def.weapon) / TILE).toFixed(1)}</b></span>`;
-    } else if (e.def.onDeposit) {
-      const active = g.terrOwner[e.ty * g.W + e.tx] === e.owner;
-      html += `<span>Output <b style="color:${active ? 'var(--xenite)' : 'var(--bad)'}">${active ? '+' + e.def.xen + ' xenite/s' : 'Inactive — outside your territory'}</b></span>`;
-    } else if (e.def.popCap) html += `<span>Population <b>+${e.def.popCap}</b></span>`;
-    html += '</div>';
-    if (e.owner === g.humanId && e.queue && e.queue.length) {
-      html += '<div class="queue">' + e.queue.map((q, i) => `<div class="qitem" data-q="${i}" title="Click to cancel"><img src="${Sprites.icon(q.type, col, 38)}">${i === 0 ? `<div class="prog" style="width:${(1 - q.t / q.total) * 100}%"></div>` : ''}</div>`).join('') + '</div>';
+      chips += chip('sword', 'Damage', e.def.weapon.dmg) + chip('range', 'Range', (g.weaponRange(e, e.def.weapon) / TILE).toFixed(1));
+    } else if (e.def.popCap) chips += chip('pop', 'Population', '+' + e.def.popCap);
+    if (mine && e.queue && e.queue.length) {
+      side += '<div class="queue"><span class="qlabel">Queue — click to cancel</span><div class="qitems">' + e.queue.map((q, i) => `<div class="qitem" data-q="${i}" data-tip="Cancel ${UNITS[q.type].name} (refund)"><img src="${Sprites.icon(q.type, col, 38)}">${i === 0 ? `<div class="prog" style="width:${(1 - q.t / q.total) * 100}%"></div><span class="qt">${Math.ceil(q.t)}s</span>` : ''}</div>`).join('') + '</div></div>';
     }
-    if (e.research) html += `<div class="queue"><span class="sel-sub">Researching <b style="color:var(--xenite)">${TECHS[e.research.key].name}</b> — ${Math.ceil(e.research.t)}s</span></div>`;
-    el.innerHTML = html;
+    if (!side && mine) {
+      const tips = {
+        city: `Train <b>Engineers</b> (<kbd>Q</kbd>) to build and capture. <b>Grow</b> the city (<kbd>W</kbd>) for more income, land and defenses.`,
+        barracks: 'Train infantry here. Right-click the ground to set where new units gather.',
+        factory: 'Build vehicles here. Tanks need Armored Warfare research.',
+        hangar: 'Build aircraft here. They fly over water and mountains.',
+        lab: 'Open Research (<kbd>F2</kbd>) to pick a technology.',
+        extractor: 'Keeps mining while the crystal is inside your borders.',
+        depot: 'Raises your population limit by 8.',
+        turret: 'Shoots enemies in range automatically — ground and air.',
+        plasmatower: 'Heavy defense tower. Shoots ground and air.',
+        radar: 'Reveals a huge area — very useful in Fog of War.',
+      };
+      const t = !e.built ? 'Select an Engineer and right-click this to help build it.' : tips[e.type];
+      if (t) side = `<div class="side-hint">${t}</div>`;
+    } else if (!side && e.owner < 0) side = `<div class="side-hint">Move soldiers or Engineers next to this village and wait — it becomes yours. Enemy units nearby stop the capture.</div>`;
+    else if (!side && e.owner >= 0 && !mine && e.isCity) side = `<div class="side-hint">${g.hostile(g.humanId, e.owner) ? 'Bombard it below 25% HP, then walk infantry in to capture it.' : 'You are not at war with them. Declare war in Diplomacy (F3) to attack.'}</div>`;
+    if (e.research) side += `<div class="capture"><span>${ic('research')}${TECHS[e.research.key].name} — ${Math.ceil(e.research.t)}s</span><span class="hpbar"><i style="width:${(1 - e.research.t / e.research.total) * 100}%;background:var(--xenite)"></i></span></div>`;
+    el.innerHTML = `<div class="sel-single">
+      <div class="portrait" style="--pc:${col}"><img src="${Sprites.icon(e.type, col, 64)}">${e.isCity ? `<span class="lvl">Lv ${e.level}</span>` : ''}</div>
+      <div class="sel-main">
+        <div class="sel-name">${title}${ownerTag}</div>
+        <div class="sel-status">${statusText(e)}</div>
+        <div class="hp-row"><span class="hpbar big"><i style="width:${k * 100}%;background:${k > 0.6 ? 'var(--good)' : k > 0.25 ? 'var(--warn)' : 'var(--bad)'}"></i></span><span class="hptext">${Math.ceil(e.hp)} / ${Math.ceil(e.maxHp)}</span></div>
+        <div class="chips">${chips}</div>
+      </div>
+      <div class="sel-side">${side}</div></div>`;
   }
 
   function onSelectionClick(ev) {
     const g = App.game, inp = App.input;
     const q = ev.target.closest('.qitem');
-    if (q) { const e = inp.selected()[0]; if (e) g.cmdCancel(g.humanId, e.id, +q.dataset.q); selSig = ''; return; }
-    const mu = ev.target.closest('.mu');
-    if (mu) {
-      const id = +mu.dataset.id;
-      if (ev.shiftKey) inp.setSelection(inp.selected().filter((e) => e.id !== id));
-      else { const e = g.ent(id); if (e) { inp.setSelection([e]); App.renderer.centerOn(e.x, e.y); } }
+    if (q) { const e = inp.selected()[0]; if (e) g.cmdCancel(g.humanId, e.id, +q.dataset.q); selSig = ''; hideTip(); return; }
+    const grp = ev.target.closest('.grp');
+    if (grp) {
+      const type = grp.dataset.type;
+      if (ev.shiftKey) inp.setSelection(inp.selected().filter((e) => e.type !== type));
+      else inp.setSelection(inp.selected().filter((e) => e.type === type));
+      hideTip();
     }
   }
 
@@ -533,6 +864,7 @@ const UI = (() => {
   function openModal(kind, html, refresh, pause) {
     modalKind = kind;
     $('#modal-box').innerHTML = html;
+    $('#modal-box').className = 'panel modal-' + kind;
     $('#modal').classList.remove('hidden');
     modalRefresh = refresh || null;
     if (pause && !modalPaused) { modalPaused = true; App.pushPause(); }
@@ -543,25 +875,25 @@ const UI = (() => {
     modalKind = null; modalRefresh = null;
     $('#modal').classList.add('hidden');
     $('#modal-box').innerHTML = '';
+    hideTip();
   }
   function isModalOpen() { return !!modalKind; }
   function getModalKind() { return modalKind; }
+  const closeBtn = (id) => `<button class="iconbtn" id="${id}" data-tip="Close (Esc)">${ic('close')}</button>`;
 
   function confirm(text, onYes, yesLabel = 'Confirm', danger = true) {
-    const prev = { kind: modalKind };
-    openModal('confirm', `<h2>Confirm</h2><p style="max-width:420px">${text}</p><div class="row-btns"><button class="btn" id="c-no">Cancel</button><button class="btn ${danger ? 'danger' : 'primary'}" id="c-yes">${yesLabel}</button></div>`, null, true);
+    openModal('confirm', `<h2>${ic('warn')} Are you sure?</h2><p class="confirm-text">${text}</p><div class="row-btns"><button class="btn" id="c-no">Cancel</button><button class="btn ${danger ? 'danger' : 'primary'}" id="c-yes">${yesLabel}</button></div>`, null, true);
     $('#c-no').onclick = () => closeModal();
     $('#c-yes').onclick = () => { closeModal(); onYes(); };
-    void prev;
   }
 
   function openPause() {
-    openModal('pause', `<h2>Paused</h2><div class="mbuttons">
-      <button class="btn big primary" id="p-resume">Resume</button>
-      <button class="btn big" id="p-settings">Settings</button>
-      <button class="btn big" id="p-help">How to Play</button>
-      <button class="btn big danger" id="p-surrender">Surrender</button>
-      <button class="btn big" id="p-quit">Quit to Main Menu</button></div>`, null, true);
+    openModal('pause', `<h2>${ic('pause')} Paused</h2><div class="mbuttons">
+      <button class="btn big primary" id="p-resume">${ic('play')}Resume</button>
+      <button class="btn big" id="p-settings">${ic('gear')}Settings</button>
+      <button class="btn big" id="p-help">${ic('help')}How to Play</button>
+      <button class="btn big danger" id="p-surrender">${ic('flag')}Surrender</button>
+      <button class="btn big" id="p-quit">${ic('close')}Quit to Main Menu</button></div>`, null, true);
     $('#p-resume').onclick = closeModal;
     $('#p-settings').onclick = () => { closeModal(); openSettings(true); };
     $('#p-help').onclick = () => { closeModal(); openHelp(true); };
@@ -572,58 +904,61 @@ const UI = (() => {
   }
 
   function openSettings(inGame) {
-    const row = (id, label, val, min, max, step) => `<div class="settings-row"><span>${label}</span><input type="range" id="${id}" min="${min}" max="${max}" step="${step}" value="${val}"><span id="${id}-v">${val}</span></div>`;
-    openModal('settings', `<h2>Settings</h2>
+    const row = (id, label, val, min, max, step) => `<div class="settings-row"><span>${label}</span><input type="range" id="${id}" min="${min}" max="${max}" step="${step}" value="${val}"><span id="${id}-v" class="sv">${Math.round(val * 100)}%</span></div>`;
+    const tog = (id, label, on, hint) => `<label class="settings-row toggle"><span>${label}<small>${hint}</small></span><input type="checkbox" id="${id}" ${on ? 'checked' : ''}><i class="sw"></i></label>`;
+    openModal('settings', `<h2>${ic('gear')} Settings ${closeBtn('s-x')}</h2>
+      <h3 class="sect">Sound</h3>
       ${row('s-master', 'Master volume', settings.master, 0, 1, 0.05)}
       ${row('s-sfx', 'Battle sounds', settings.sfx, 0, 1, 0.05)}
       ${row('s-ui', 'Interface sounds', settings.ui, 0, 1, 0.05)}
+      <h3 class="sect">Controls & display</h3>
       ${row('s-scroll', 'Scroll speed', settings.scrollSpeed, 0.4, 2.5, 0.1)}
-      <div class="settings-row"><span>Edge scrolling</span><input type="checkbox" id="s-edge" ${settings.edgeScroll ? 'checked' : ''}><span></span></div>
-      <div class="settings-row"><span>Shadows</span><input type="checkbox" id="s-shadows" ${settings.shadows !== false ? 'checked' : ''}><span></span></div>
-      <div class="settings-row"><span>Always show health bars</span><input type="checkbox" id="s-bars" ${settings.alwaysBars ? 'checked' : ''}><span></span></div>
+      ${tog('s-edge', 'Edge scrolling', settings.edgeScroll, 'Move the camera when the mouse touches the screen edge')}
+      ${tog('s-shadows', 'Shadows', settings.shadows !== false, 'Turn off for better performance')}
+      ${tog('s-bars', 'Always show health bars', settings.alwaysBars, 'Otherwise only damaged or selected units show them')}
+      ${tog('s-guide', 'Show "Next steps" guide', settings.showGuide, 'Beginner checklist in the top-left corner')}
       <div class="row-btns"><button class="btn primary" id="s-done">Done</button></div>`, null, inGame);
-    const bind = (id, key) => { const el = $('#' + id); el.oninput = () => { settings[key] = +el.value; $('#' + id + '-v').textContent = el.value; saveSettings(); }; };
+    const bind = (id, key) => { const el = $('#' + id); el.oninput = () => { settings[key] = +el.value; $('#' + id + '-v').textContent = Math.round(el.value * 100) + '%'; saveSettings(); }; };
     bind('s-master', 'master'); bind('s-sfx', 'sfx'); bind('s-ui', 'ui'); bind('s-scroll', 'scrollSpeed');
     $('#s-edge').onchange = (e) => { settings.edgeScroll = e.target.checked; saveSettings(); };
     $('#s-bars').onchange = (e) => { settings.alwaysBars = e.target.checked; saveSettings(); };
     $('#s-shadows').onchange = (e) => { settings.shadows = e.target.checked; saveSettings(); };
-    $('#s-done').onclick = closeModal;
+    $('#s-guide').onchange = (e) => { settings.showGuide = e.target.checked; saveSettings(); guideSig = ''; };
+    $('#s-done').onclick = closeModal; $('#s-x').onclick = closeModal;
   }
 
   function openHelp(inGame) {
-    openModal('help', `<h2>How to Play <button class="btn small" id="h-close">Close</button></h2><div class="help">
-      <p><b>GSCD — Glory, Supremacy, Conquest, Domination</b> is a 3D real-time strategy game for up to 8 nations. Grow your empire by capturing villages, upgrading cities, researching technology and outmaneuvering rivals with diplomacy and force.</p>
+    const card = (icon, title, body) => `<div class="help-card"><div class="hc-ic">${ic(icon)}</div><div><h3>${title}</h3><p>${body}</p></div></div>`;
+    openModal('help', `<h2>${ic('help')} How to Play ${closeBtn('h-close')}</h2><div class="help">
+      <p class="help-intro"><b>GSCD — Glory, Supremacy, Conquest, Domination.</b> Grow your nation by capturing villages, growing cities, researching technology and outplaying rivals with diplomacy and force.</p>
+      <div class="help-grid">
+        ${card('credits', 'Earn resources', '<b class="c">Credits</b> come from your cities and from every peace treaty or alliance. <b class="x">Xenite</b> comes from Extractors built on purple crystals inside your borders.')}
+        ${card('city', 'Grow your cities', 'Cities claim land, pay income and support your army. Select one and press <kbd>W</kbd> to grow it — up to level 5.')}
+        ${card('flag', 'Capture villages', 'Right-click a grey village with soldiers or Engineers and wait next to it. Enemy cities must be bombarded below 25% HP first.')}
+        ${card('build', 'Build a base', 'Select an Engineer to build. You can only build inside your borders. Barracks train infantry, Factories make vehicles.')}
+        ${card('diplomacy', 'Make friends — or enemies', 'Everyone starts Neutral. Offer Peace for trade income, form Alliances to win together, or declare War. Breaking a treaty angers everyone.')}
+        ${card('research', 'Research', 'Build a Research Lab and press <kbd>F2</kbd> to unlock tanks, aircraft, plasma weapons, Titan Walkers and Orbital Strikes.')}
+      </div>
       <div class="help-cols"><div>
-      <h3>Economy</h3>
-      <p><b style="color:var(--credits)">Credits</b> come from your cities (more at higher levels) and from every peace treaty or alliance (trade). <b style="color:var(--xenite)">Xenite</b> is mined by Extractors built on purple crystal deposits <i>inside your territory</i>, plus a trickle from cities.</p>
-      <h3>Cities & Territory</h3>
-      <p>Each city claims territory around it. You can only build inside your territory. Select a city to train Engineers or <b>grow</b> it: larger cities earn more, support more population, claim more land and get defensive guns.</p>
-      <h3>Capturing</h3>
-      <p>Move ground units next to a grey <b>village</b> to capture it — Engineers capture fastest. Enemy cities must first be bombarded below 25% HP, then infantry walk in to capture. Enemy units nearby stop the capture.</p>
-      <h3>Diplomacy (F3)</h3>
-      <p>Nations start <b>Neutral</b>: units don't fight. Declare war to attack. Propose <b>Peace</b> (no fighting, +trade income) or an <b>Alliance</b> (shared vision, shared victory). Breaking a treaty angers every nation. AI nations remember how you treat them — tribute improves their opinion.</p>
-      </div><div>
-      <h3>Controls</h3>
+      <h3>Mouse</h3>
       <table>
-        <tr><td><kbd>Left click / drag</kbd></td><td>Select units / box select</td></tr>
-        <tr><td><kbd>Right click</kbd></td><td>Move, attack, capture, set rally point</td></tr>
-        <tr><td><kbd>Double click</kbd></td><td>Select all of that type on screen</td></tr>
-        <tr><td><kbd>Shift</kbd></td><td>Add to selection / keep placing</td></tr>
-        <tr><td><kbd>Q W E R T / A S D F G / Z X C V B</kbd></td><td>Command card buttons</td></tr>
-        <tr><td><kbd>A</kbd> then click</td><td>Attack-move</td></tr>
-        <tr><td><kbd>Ctrl+1–9</kbd> / <kbd>1–9</kbd></td><td>Set / recall control group</td></tr>
-        <tr><td><kbd>Arrows</kbd>, edges, middle-drag</td><td>Scroll the map</td></tr>
+        <tr><td><kbd>Left-click</kbd> / drag</td><td>Select / box-select</td></tr>
+        <tr><td><kbd>Right-click</kbd></td><td>Move, attack, capture, repair, set rally point</td></tr>
+        <tr><td><kbd>Double-click</kbd></td><td>Select all of that type on screen</td></tr>
         <tr><td><kbd>Wheel</kbd></td><td>Zoom</td></tr>
-        <tr><td><kbd>[</kbd> <kbd>]</kbd> / <kbd>PgUp</kbd> <kbd>PgDn</kbd> / Shift+middle-drag</td><td>Rotate camera (<kbd>Backspace</kbd> resets)</td></tr>
-        <tr><td><kbd>Space</kbd></td><td>Jump to last alert</td></tr>
-        <tr><td><kbd>H</kbd></td><td>Jump to your capital</td></tr>
-        <tr><td><kbd>Tab</kbd></td><td>Select all army units</td></tr>
-        <tr><td><kbd>F2</kbd> / <kbd>F3</kbd></td><td>Research / Diplomacy</td></tr>
-        <tr><td><kbd>P</kbd> / <kbd>F10</kbd> / <kbd>Esc</kbd></td><td>Pause / Menu</td></tr>
-      </table>
-      <h3>Game Modes</h3>
-      <p><b>Conquest</b>: capture every rival city. <b>Territory</b>: your coalition must hold the target share of land for 60 seconds. <b>Fog of War</b>: conquest where you only see what your forces see — build a Radar Array.</p>
-      </div></div></div>`, null, inGame);
+        <tr><td><kbd>Middle-drag</kbd></td><td>Pan · with <kbd>Shift</kbd>: rotate</td></tr>
+      </table></div><div>
+      <h3>Keyboard</h3>
+      <table>
+        <tr><td><kbd>Q W E R T</kbd> <kbd>A S D F G</kbd> <kbd>Z X C V B</kbd></td><td>Command buttons (shown on each button)</td></tr>
+        <tr><td><kbd>Ctrl</kbd>+<kbd>1–9</kbd> / <kbd>1–9</kbd></td><td>Save / recall a group</td></tr>
+        <tr><td><kbd>Tab</kbd> · <kbd>H</kbd> · <kbd>Space</kbd></td><td>Army · Capital · Last alert</td></tr>
+        <tr><td><kbd>Arrows</kbd> · <kbd>[ ]</kbd> · <kbd>Backspace</kbd></td><td>Scroll · Rotate · Reset camera</td></tr>
+        <tr><td><kbd>F2</kbd> · <kbd>F3</kbd> · <kbd>P</kbd> · <kbd>Esc</kbd></td><td>Research · Diplomacy · Pause · Menu</td></tr>
+      </table></div></div>
+      <h3>Game modes</h3>
+      <p><b>Conquest</b>: capture every rival city. <b>Territory</b>: your coalition holds the target share of land for 60 seconds. <b>Fog of War</b>: conquest where you only see what your forces see — build a Radar Array.</p>
+      </div>`, null, inGame);
     $('#h-close').onclick = closeModal;
   }
 
@@ -635,8 +970,9 @@ const UI = (() => {
       const me = g.humanId, p = g.players[me];
       const labs = g.buildings.filter((b) => !b.dead && b.owner === me && b.type === 'lab' && b.built);
       const idle = labs.filter((l) => !l.research).length;
-      let html = `<h2>Research <span class="muted" style="font-size:15px;font-family:Rajdhani">Labs: ${labs.length} (${idle} idle) · <span style="color:var(--credits)">● ${Util.fmt(p.credits)}</span> <span style="color:var(--xenite)">◆ ${Util.fmt(p.xenite)}</span></span><button class="btn small" id="r-close">Close</button></h2>`;
-      if (!labs.length) html += '<p style="color:var(--warn)">Build a Research Lab with an Engineer to research technologies.</p>';
+      let html = `<h2>${ic('research')} Research <span class="mh-sub">${labs.length ? `${labs.length} lab${labs.length > 1 ? 's' : ''} · <b class="${idle ? 'good' : ''}">${idle} free</b>` : '<b class="bad">No Research Lab</b>'} · <span class="c">${ic('credits')}${Util.fmt(p.credits)}</span> <span class="x">${ic('xenite')}${Util.fmt(p.xenite)}</span></span>${closeBtn('r-close')}</h2>`;
+      html += labs.length ? '<p class="mh-help">Click a technology to research it in a free lab. Each tier needs the one before it.</p>'
+        : `<p class="mh-help warnbox">${ic('warn')}Select an Engineer and press <kbd>R</kbd> to build a Research Lab first.</p>`;
       html += '<div class="tech-tree">';
       for (let tier = 1; tier <= 4; tier++) {
         html += `<div class="tier"><h4>Tier ${tier}</h4>`;
@@ -645,10 +981,11 @@ const UI = (() => {
           const done = p.techs.has(k), busy = p.researching.has(k);
           const reqOk = t.req.every((r) => p.techs.has(r));
           const lab = labs.find((l) => l.research && l.research.key === k);
-          const cls = done ? 'done' : busy ? 'busy' : !reqOk ? 'locked' : '';
-          html += `<div class="tech ${cls}" data-tech="${k}"><b>${t.name}${done ? ' ✓' : ''}</b><small>${t.desc}</small>`;
-          if (!done) html += `<div class="tc"><span class="c">● ${t.cost.c}</span>${t.cost.x ? `<span class="x">◆ ${t.cost.x}</span>` : ''}<span class="tm">⏱ ${t.time}s</span></div>`;
-          if (!reqOk && !done) html += `<div class="req">Requires ${t.req.filter((r) => !p.techs.has(r)).map((r) => TECHS[r].name).join(', ')}</div>`;
+          const afford = g.canAfford(me, t.cost);
+          const cls = done ? 'done' : busy ? 'busy' : !reqOk ? 'locked' : afford && idle ? 'ready' : '';
+          html += `<div class="tech ${cls}" data-tech="${k}"><div class="tech-top"><b>${t.name}</b>${done ? `<span class="tstate good">${ic('check')}Done</span>` : busy ? '<span class="tstate">Researching…</span>' : ''}</div><small>${t.desc}</small>`;
+          if (!done) html += `<div class="tc"><span class="c ${p.credits < t.cost.c ? 'short' : ''}">${ic('credits')}${t.cost.c}</span>${t.cost.x ? `<span class="x ${p.xenite < t.cost.x ? 'short' : ''}">${ic('xenite')}${t.cost.x}</span>` : ''}<span class="tm">${ic('clock')}${t.time}s</span></div>`;
+          if (!reqOk && !done) html += `<div class="req">${ic('warn')}Needs ${t.req.filter((r) => !p.techs.has(r)).map((r) => TECHS[r].name).join(' + ')}</div>`;
           if (lab) html += `<div class="tprog" style="width:${(1 - lab.research.t / lab.research.total) * 100}%"></div>`;
           html += '</div>';
         }
@@ -662,10 +999,10 @@ const UI = (() => {
     render();
     $('#modal-box').onclick = (e) => {
       const t = e.target.closest('[data-tech]');
-      if (!t) return;
+      if (!t || t.classList.contains('done')) return;
       const me = g.humanId;
       const lab = g.buildings.find((b) => !b.dead && b.owner === me && b.type === 'lab' && b.built && !b.research);
-      if (!lab) { flashHint(g.buildings.some((b) => !b.dead && b.owner === me && b.type === 'lab') ? 'All labs are busy' : 'Build a Research Lab first'); Sound.play('error'); return; }
+      if (!lab) { flashHint(g.buildings.some((b) => !b.dead && b.owner === me && b.type === 'lab') ? 'All labs are busy — build another or wait' : 'Build a Research Lab first'); Sound.play('error'); return; }
       const r = g.cmdResearch(me, lab.id, t.dataset.tech);
       if (!r.ok) { flashHint(r.reason); Sound.play('error'); } else Sound.play('build');
       render();
@@ -678,51 +1015,54 @@ const UI = (() => {
   function openDiplomacy() {
     const g = App.game;
     if (!g) return;
+    const REL_IC = { war: 'war', peace: 'peace', alliance: 'alliance', neutral: 'neutral', self: 'star' };
     const render = () => {
       const me = g.humanId, dip = g.dip;
       const myP = me >= 0 ? g.players[me].power + 1 : 1;
-      let html = `<h2>Diplomacy <button class="btn small" id="d-close">Close</button></h2>`;
-      if (dip.peaceLocked()) html += `<p style="color:var(--accent)">Peace period: war cannot be declared for another ${Util.fmtTime(g.cfg.peaceTime - g.time)}.</p>`;
-      html += `<table class="dip-table"><tr><th>Nation</th><th>Relation</th><th>Their opinion of you</th><th>Strength</th><th>Cities</th><th>Actions</th></tr>`;
+      let html = `<h2>${ic('diplomacy')} Diplomacy ${closeBtn('d-close')}</h2>`;
+      html += `<div class="rel-legend"><span class="rel war">${ic('war')}War</span> units fight <span class="rel neutral">${ic('neutral')}Neutral</span> no fighting, no trade <span class="rel peace">${ic('peace')}Peace</span> +0.6 credits/s trade <span class="rel alliance">${ic('alliance')}Alliance</span> shared vision &amp; victory</div>`;
+      if (dip.peaceLocked()) html += `<p class="mh-help calmbox">${ic('peace')}Peace period: war can't be declared for another ${Util.fmtTime(g.cfg.peaceTime - g.time)}.</p>`;
+      html += '<div class="nations">';
       for (const p of g.players) {
         if (p.id === me) continue;
         const r = me >= 0 ? dip.get(me, p.id) : 'neutral';
         const op = me >= 0 ? dip.op(p.id, me) : 0;
         const ratio = p.power / myP;
-        const strength = ratio > 2 ? 'Overwhelming' : ratio > 1.3 ? 'Stronger' : ratio > 0.77 ? 'Equal' : ratio > 0.45 ? 'Weaker' : 'Feeble';
+        const strength = ratio > 2 ? 'Much stronger' : ratio > 1.3 ? 'Stronger' : ratio > 0.77 ? 'Equal' : ratio > 0.45 ? 'Weaker' : 'Much weaker';
         let acts = '';
         if (me >= 0 && p.alive && g.players[me].alive) {
           const cd = dip.proposalCooldown(me, p.id);
-          const dis = cd > 0 ? `disabled title="Wait ${Math.ceil(cd)}s"` : '';
-          if (dip.canPropose(me, p.id, 'peace')) acts += `<button class="btn small" data-d="peace" data-p="${p.id}" ${dis}>Propose Peace</button>`;
-          if (dip.canPropose(me, p.id, 'alliance')) acts += `<button class="btn small good" data-d="alliance" data-p="${p.id}" ${dis}>Propose Alliance</button>`;
+          const dis = cd > 0 ? `disabled data-tip="Wait ${Math.ceil(cd)}s before asking again"` : '';
+          if (dip.canPropose(me, p.id, 'peace')) acts += `<button class="btn small" data-d="peace" data-p="${p.id}" ${dis}>${ic('peace')}Offer Peace</button>`;
+          if (dip.canPropose(me, p.id, 'alliance')) acts += `<button class="btn small good" data-d="alliance" data-p="${p.id}" ${dis}>${ic('alliance')}Offer Alliance</button>`;
           if (r === 'alliance') acts += `<button class="btn small" data-d="break" data-p="${p.id}">End Alliance</button>`;
-          if (r !== 'war') acts += `<button class="btn small danger" data-d="war" data-p="${p.id}" ${dip.canDeclareWar(me, p.id) ? '' : 'disabled'}>Declare War</button>`;
-          acts += `<button class="btn small" data-d="tc" data-p="${p.id}" title="Send 100 credits">+100 ●</button><button class="btn small" data-d="tx" data-p="${p.id}" title="Send 50 xenite">+50 ◆</button>`;
+          if (r !== 'war') acts += `<button class="btn small danger" data-d="war" data-p="${p.id}" ${dip.canDeclareWar(me, p.id) ? '' : 'disabled data-tip="Not allowed during the peace period"'}>${ic('war')}Declare War</button>`;
+          acts += `<span class="gifts"><button class="btn small" data-d="tc" data-p="${p.id}" data-tip="Gift 100 credits — improves their opinion of you">${ic('credits')}100</button><button class="btn small" data-d="tx" data-p="${p.id}" data-tip="Gift 50 xenite — improves their opinion of you">${ic('xenite')}50</button></span>`;
         }
         const opw = Math.abs(op) / 2, opl = op >= 0 ? 50 : 50 - opw;
-        html += `<tr class="${p.alive ? '' : 'dead'}"><td><span class="dot" style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${p.color}"></span> <b>${esc(p.name)}</b> <span class="muted">${p.isHuman ? '' : AI_DIFF[p.difficulty].label}</span></td>
-          <td><span class="rel ${r}" style="padding:1px 6px;border-radius:3px">${p.alive ? REL_LABEL[r] : 'Eliminated'}</span></td>
-          <td><span class="opbar"><i style="left:${opl}%;width:${opw}%;background:${op >= 0 ? 'var(--good)' : 'var(--bad)'}"></i></span> <span class="muted">${opinionLabel(op)}</span></td>
-          <td>${p.alive ? strength : '—'}</td><td>${p.cities}</td><td>${acts}</td></tr>`;
+        html += `<div class="nation ${p.alive ? '' : 'dead'}" style="--pc:${p.color}">
+          <div class="n-id"><span class="n-color"></span><div><b>${esc(p.name)}</b><small>${p.isHuman ? 'Human' : 'AI · ' + AI_DIFF[p.difficulty].label} · ${p.cities} cities · ${p.alive ? strength : 'Eliminated'}</small></div></div>
+          <span class="rel ${r}">${ic(REL_IC[r])}${p.alive ? REL_LABEL[r] : 'Out'}</span>
+          <div class="n-op" data-tip="How much they like you. Gifts, peace and shared enemies raise it; attacks and broken treaties lower it."><small>Opinion of you</small><span class="opbar"><i style="left:${opl}%;width:${opw}%;background:${op >= 0 ? 'var(--good)' : 'var(--bad)'}"></i></span><em>${opinionLabel(op)}</em></div>
+          <div class="n-acts">${acts}</div></div>`;
       }
-      html += '</table>';
-      // relations matrix
-      html += '<h3 style="margin:16px 0 0;color:var(--accent);font-size:14px;letter-spacing:2px">WORLD RELATIONS</h3><table class="matrix"><tr><th></th>';
+      html += '</div>';
+      html += '<details class="world"><summary>World relations — who is at war with whom</summary><table class="matrix"><tr><th></th>';
       for (const p of g.players) html += `<th><span style="color:${p.color}">■</span></th>`;
       html += '</tr>';
       for (const a of g.players) {
-        html += `<tr><th style="text-align:left;padding-right:6px;white-space:nowrap"><span style="color:${a.color}">■</span> ${esc(a.name)}</th>`;
+        html += `<tr><th class="mname"><span style="color:${a.color}">■</span> ${esc(a.name)}</th>`;
         for (const b of g.players) {
           if (a.id === b.id) { html += '<td>—</td>'; continue; }
           const r = dip.get(a.id, b.id);
-          html += `<td class="m-${r}" title="${esc(a.name)} – ${esc(b.name)}: ${REL_LABEL[r]}">${!a.alive || !b.alive ? '·' : r === 'war' ? '⚔' : r === 'alliance' ? '★' : r === 'peace' ? '☮' : ''}</td>`;
+          html += `<td class="m-${r}" data-tip="${esc(a.name)} – ${esc(b.name)}: ${REL_LABEL[r]}">${!a.alive || !b.alive ? '·' : r === 'war' ? '⚔' : r === 'alliance' ? '★' : r === 'peace' ? '♥' : ''}</td>`;
         }
         html += '</tr>';
       }
-      html += '</table><div class="legend"><span class="l-war">War</span><span class="l-neutral">Neutral</span><span class="l-peace">Peace (+0.6 credits/s each)</span><span class="l-alliance">Alliance (shared vision & victory)</span></div>';
+      html += '</table></details>';
       $('#modal-box').innerHTML = html;
       $('#d-close').onclick = closeModal;
+      injectIcons($('#modal-box'));
     };
     openModal('diplomacy', '', render, false);
     render();
@@ -733,11 +1073,11 @@ const UI = (() => {
       if (d === 'peace' || d === 'alliance') {
         const r = dip.propose(me, other, d);
         if (r === 'accepted') note(`${name} accepted your ${d === 'peace' ? 'peace treaty' : 'alliance'}!`, 'good');
-        else if (r === 'pending') note(`Proposal sent to ${name}.`, 'info');
-        else if (r === 'cooldown') flashHint('Wait before proposing again.');
+        else if (r === 'pending') note(`Offer sent to ${name}.`, 'info');
+        else if (r === 'cooldown') flashHint('Wait before asking again.');
       } else if (d === 'war') {
         const rel = dip.get(me, other);
-        confirm(rel === 'neutral' ? `Declare war on <b>${esc(name)}</b>?` : `Break your ${rel === 'alliance' ? 'alliance' : 'peace treaty'} with <b>${esc(name)}</b> and declare war? Every nation will trust you less.`, () => { dip.declareWar(me, other); render(); }, 'Declare War');
+        confirm(rel === 'neutral' ? `Declare war on <b>${esc(name)}</b>? Your units will start fighting theirs.` : `Break your ${rel === 'alliance' ? 'alliance' : 'peace treaty'} with <b>${esc(name)}</b> and declare war? <br><br>${ic('warn')} Every nation will trust you less.`, () => { dip.declareWar(me, other); openDiplomacy(); }, 'Declare War');
         return;
       } else if (d === 'break') dip.breakAlliance(me, other);
       else if (d === 'tc') { if (!dip.tribute(me, other, 100, 0)) { flashHint('Not enough credits'); Sound.play('error'); } }
@@ -749,11 +1089,11 @@ const UI = (() => {
   // ---------------------------------------------------------------- end screens
   function statsTable() {
     const g = App.game;
-    let h = '<table class="dip-table"><tr><th>Nation</th><th>Status</th><th>Peak cities</th><th>Captured</th><th>Kills</th><th>Losses</th><th>Peak land</th><th>Credits earned</th></tr>';
+    let h = '<table class="stats-table"><tr><th>Nation</th><th>Result</th><th>Most cities</th><th>Captured</th><th>Kills</th><th>Losses</th><th>Most land</th><th>Credits earned</th></tr>';
     const ps = g.players.slice().sort((a, b) => (b.alive - a.alive) || (b.eliminatedAt - a.eliminatedAt) || (b.cities - a.cities));
     for (const p of ps) {
-      const st = g.winners && g.winners.includes(p.id) ? '<span style="color:var(--good)">Victorious</span>' : p.alive ? 'Survived' : `Eliminated ${Util.fmtTime(p.eliminatedAt)}`;
-      h += `<tr><td><span style="color:${p.color}">■</span> ${esc(p.name)}</td><td>${st}</td><td>${p.stats.peakCities}</td><td>${p.stats.captured}</td><td>${p.stats.kills}</td><td>${p.stats.losses}</td><td>${(p.stats.peakTerr * 100).toFixed(1)}%</td><td>${Util.fmt(p.stats.earnedC)}</td></tr>`;
+      const st = g.winners && g.winners.includes(p.id) ? '<span class="good">Victorious</span>' : p.alive ? 'Survived' : `<span class="muted">Out at ${Util.fmtTime(p.eliminatedAt)}</span>`;
+      h += `<tr class="${p.id === g.humanId ? 'me' : ''}"><td><span class="dot" style="background:${p.color}"></span>${esc(p.name)}</td><td>${st}</td><td>${p.stats.peakCities}</td><td>${p.stats.captured}</td><td>${p.stats.kills}</td><td>${p.stats.losses}</td><td>${(p.stats.peakTerr * 100).toFixed(1)}%</td><td>${Util.fmt(p.stats.earnedC)}</td></tr>`;
     }
     return h + '</table>';
   }
@@ -762,7 +1102,7 @@ const UI = (() => {
     const g = App.game;
     const win = e.humanWon;
     const names = e.winners.map((id) => g.players[id].name).join(', ');
-    const reason = { conquest: 'by conquest', alliance: 'as an alliance', territory: 'by territorial control' }[e.reason] || '';
+    const reason = { conquest: 'by conquest', alliance: 'as an alliance', territory: 'by holding the land' }[e.reason] || '';
     openModal('end', `<div class="end-title ${win ? 'win' : 'lose'}">${win ? 'VICTORY' : 'DEFEAT'}</div>
       <div class="end-sub">${esc(names)} won ${reason} after ${Util.fmtTime(g.time)}.</div>${statsTable()}
       <div class="row-btns"><button class="btn" id="e-watch">Keep Watching</button><button class="btn primary" id="e-menu">Main Menu</button></div>`, null, true);
@@ -772,7 +1112,7 @@ const UI = (() => {
 
   function openDefeated() {
     if (modalKind === 'end') return;
-    openModal('end', `<div class="end-title lose">DEFEATED</div><div class="end-sub">Your nation has fallen. You can keep watching the war unfold with full vision.</div>${statsTable()}
+    openModal('end', `<div class="end-title lose">DEFEATED</div><div class="end-sub">Your nation has fallen. You can keep watching with full vision.</div>${statsTable()}
       <div class="row-btns"><button class="btn" id="e-watch">Spectate</button><button class="btn primary" id="e-menu">Main Menu</button></div>`, null, true);
     $('#e-watch').onclick = closeModal;
     $('#e-menu').onclick = () => App.toMenu();
@@ -781,6 +1121,6 @@ const UI = (() => {
   return {
     init, showScreen, onGameStart, update, onEvent, cardKey, flashHint, setHint, note, settings,
     openResearch, openDiplomacy, openPause, openHelp, closeModal, isModalOpen, getModalKind, confirm,
-    resetCard: () => { cardSig = ''; selSig = ''; },
+    resetCard: () => { cardSig = ''; selSig = null; },
   };
 })();

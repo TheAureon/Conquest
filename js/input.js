@@ -76,6 +76,7 @@ class Input {
     window.addEventListener('mouseup', (e) => this.onUp(e));
     c.addEventListener('wheel', (e) => { e.preventDefault(); if (this.active()) this.r.zoomAt(e.clientX, e.clientY, e.deltaY < 0 ? 1.12 : 1 / 1.12); }, { passive: false });
     c.addEventListener('mouseenter', () => { this.m.inside = true; });
+    c.addEventListener('mouseleave', () => { this.m.inside = false; });
     document.addEventListener('mouseleave', () => { this.m.inside = false; });
     window.addEventListener('blur', () => { this.keys.clear(); this.m.inside = false; });
     window.addEventListener('keydown', (e) => this.onKey(e));
@@ -341,7 +342,7 @@ class Input {
         this.placement = { type: this.placeType, tx, ty, valid: g.canPlace(g.humanId, this.placeType, tx, ty) };
       }
     }
-    const hints = { amove: 'Attack-move: left-click a destination (Esc to cancel)', repair: 'Repair: click a friendly building', orbital: 'Orbital Strike: click a target', place: this.placeType ? `Place ${BUILDINGS[this.placeType].name}${BUILDINGS[this.placeType].onDeposit ? ' on a Xenite deposit' : ''} inside your territory (Shift = place several)` : '' };
+    const hints = { amove: 'Attack-move: left-click where to go — units fight anything on the way.', repair: 'Repair: click a damaged or unfinished friendly building.', orbital: 'Orbital Strike: click the target area.', place: this.placeType ? `Place ${BUILDINGS[this.placeType].name}${BUILDINGS[this.placeType].onDeposit ? ' on a Xenite deposit' : ''} inside your territory (Shift = place several)` : '' };
     UI.setHint(this.mode ? hints[this.mode] : null);
     this.canvas.style.cursor = this.mode === 'amove' || this.mode === 'orbital' ? 'crosshair' : this.hover && this.hover.owner >= 0 && g.humanId >= 0 && g.hostile(g.humanId, this.hover.owner) && this.ownSel().some((u) => u.kind === 'unit') ? 'crosshair' : 'default';
     const vr = r.viewRect();
