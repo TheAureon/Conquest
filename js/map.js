@@ -1,0 +1,415 @@
+'use strict';
+// Map generation: handmade maps (drawn with primitives) and procedural maps.
+// All spawn / village coordinates are 2x2 city "centers": the city occupies tiles (x-1..x, y-1..y).
+
+const MapGen = (() => {
+  function newMap(w, h, fill) {
+    return { w, h, tiles: new Uint8Array(w * h).fill(fill), spawns: [], villages: [], deposits: [], name: '', maxPlayers: 8 };
+  }
+  const inb = (m, x, y) => x >= 0 && y >= 0 && x < m.w && y < m.h;
+  const get = (m, x, y) => (inb(m, x, y) ? m.tiles[y * m.w + x] : T.MOUNTAIN);
+  function set(m, x, y, t) { if (inb(m, x, y)) m.tiles[y * m.w + x] = t; }
+
+  function circle(m, cx, cy, r, t, filter) {
+    const r2 = r * r;
+    for (let y = Math.floor(cy - r); y <= Math.ceil(cy + r); y++) {
+      for (let x = Math.floor(cx - r); x <= Math.ceil(cx + r); x++) {
+        const dx = x - cx, dy = y - cy;
+        if (dx * dx + dy * dy <= r2 && inb(m, x, y) && (!filter || filter(get(m, x, y)))) set(m, x, y, t);
+      }
+    }
+  }
+  function rect(m, x0, y0, w, h, t, filter) {
+    for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) {
+      if (inb(m, x, y) && (!filter || filter(get(m, x, y)))) set(m, x, y, t);
+    }
+  }
+  function line(m, x0, y0, x1, y1, width, t, filter) {
+    const steps = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) * 2));
+    for (let i = 0; i <= steps; i++) {
+      const k = i / steps;
+      circle(m, x0 + (x1 - x0) * k, y0 + (y1 - y0) * k, width / 2, t, filter);
+    }
+  }
+  function scatter(m, t, scale, threshold, seed, filter) {
+    const n = Util.valueNoise(seed);
+    for (let y = 0; y < m.h; y++) for (let x = 0; x < m.w; x++) {
+      if (Util.fbm(n, x * scale, y * scale, 3) > threshold && (!filter || filter(get(m, x, y)))) set(m, x, y, t);
+    }
+  }
+  const polar = (cx, cy, r, deg) => [Math.round(cx + r * Math.cos(deg * Math.PI / 180)), Math.round(cy + r * Math.sin(deg * Math.PI / 180))];
+  const isGrass = (t) => t === T.GRASS;
+  const isLand = (t) => TERRAIN[t].land && t !== T.MOUNTAIN;
+
+  // ---------------------------------------------------------------- handmade maps
+  function crossroads() {
+    const S = 96, m = newMap(S, S, T.GRASS);
+    m.name = 'Crossroads'; m.maxPlayers = 4;
+    scatter(m, T.FOREST, 0.1, 0.62, 11, isGrass);
+    scatter(m, T.HILL, 0.08, 0.66, 12, isGrass);
+    line(m, 48, 0, 48, 95, 10, T.SHALLOW); line(m, 0, 48, 95, 48, 10, T.SHALLOW);
+    line(m, 48, 0, 48, 95, 5, T.DEEP); line(m, 0, 48, 95, 48, 5, T.DEEP);
+    circle(m, 48, 48, 9, T.SHALLOW); circle(m, 48, 48, 7, T.DEEP);
+    for (const b of [18, 32, 64, 78]) { line(m, 41, b, 55, b, 3, T.ROAD); line(m, b, 41, b, 55, 3, T.ROAD); }
+    const quad = (fn) => { fn((x, y) => [x, y]); fn((x, y) => [95 - x, y]); fn((x, y) => [x, 95 - y]); fn((x, y) => [95 - x, 95 - y]); };
+    quad((f) => {
+      let [a, b] = f(30, 20); circle(m, a, b, 2.2, T.MOUNTAIN);
+      [a, b] = f(20, 30); circle(m, a, b, 2.2, T.MOUNTAIN);
+      [a, b] = f(6, 6); circle(m, a, b, 3, T.HILL);
+      // roads from spawn to bridges
+      const [sx, sy] = f(14, 14), [bx, by] = f(32, 42), [cx, cy] = f(42, 32);
+      line(m, sx, sy, bx, by, 2, T.ROAD, isLand); line(m, sx, sy, cx, cy, 2, T.ROAD, isLand);
+    });
+    m.spawns = [[14, 14], [82, 82], [82, 14], [14, 82]];
+    const qv = [[30, 9], [9, 30], [30, 31], [40, 20], [20, 40], [40, 40]];
+    for (const [x, y] of qv) for (const [a, b] of [[x, y], [96 - x, y], [x, 96 - y], [96 - x, 96 - y]]) m.villages.push([a, b]);
+    const qd = [[33, 27], [27, 34], [38, 9], [9, 38], [42, 36]];
+    for (const [x, y] of qd) for (const [a, b] of [[x, y], [95 - x, y], [x, 95 - y], [95 - x, 95 - y]]) m.deposits.push([a, b]);
+    return m;
+  }
+
+  function twinRivers() {
+    const W = 128, H = 80, m = newMap(W, H, T.GRASS);
+    m.name = 'Twin Rivers'; m.maxPlayers = 6;
+    scatter(m, T.FOREST, 0.1, 0.6, 21, isGrass);
+    scatter(m, T.HILL, 0.09, 0.67, 22, isGrass);
+    for (let y = 0; y < H; y++) {
+      const c1 = 40 + 3 * Math.sin(y * 0.15), c2 = 87 - 3 * Math.sin(y * 0.15);
+      for (const c of [c1, c2]) {
+        for (let x = Math.floor(c - 4); x <= Math.ceil(c + 4); x++) set(m, x, y, Math.abs(x - c) <= 2 ? T.DEEP : T.SHALLOW);
+      }
+    }
+    for (const fy of [9, 40, 71]) rect(m, 30, fy - 1, 68, 3, T.SHALLOW, (t) => t === T.DEEP);
+    for (const by of [24, 56]) { line(m, 33, by, 47, by, 3, T.ROAD); line(m, 80, by, 94, by, 3, T.ROAD); }
+    circle(m, 58, 40, 2.5, T.MOUNTAIN); circle(m, 70, 40, 2.5, T.MOUNTAIN);
+    circle(m, 64, 18, 3, T.HILL); circle(m, 64, 62, 3, T.HILL);
+    line(m, 47, 24, 80, 24, 2, T.ROAD, isLand); line(m, 47, 56, 80, 56, 2, T.ROAD, isLand);
+    // spawn order alternates sides so any player count is balanced
+    m.spawns = [[8, 14], [120, 66], [8, 66], [120, 14], [8, 40], [120, 40]];
+    const lv = [[24, 7], [26, 26], [22, 40], [26, 54], [24, 73], [16, 27], [16, 53]];
+    for (const [x, y] of lv) { m.villages.push([x, y]); m.villages.push([128 - x, y]); }
+    m.villages.push([54, 10], [74, 10], [64, 40], [54, 70], [74, 70], [64, 28], [64, 52]);
+    const ld = [[28, 30], [28, 50], [20, 12], [20, 68]];
+    for (const [x, y] of ld) { m.deposits.push([x, y]); m.deposits.push([127 - x, y]); }
+    m.deposits.push([60, 36], [68, 44], [60, 44], [68, 36], [64, 14], [64, 66]);
+    return m;
+  }
+
+  function theRing() {
+    const S = 128, C = 64, m = newMap(S, S, T.GRASS);
+    m.name = 'The Ring'; m.maxPlayers = 8;
+    scatter(m, T.FOREST, 0.1, 0.6, 31, isGrass);
+    scatter(m, T.HILL, 0.08, 0.68, 32, isGrass);
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const d = Math.hypot(x - C + 0.5, y - C + 0.5);
+      if (d > 65) set(m, x, y, T.DEEP); else if (d > 62) set(m, x, y, T.SHALLOW); else if (d > 61) set(m, x, y, T.SAND);
+    }
+    circle(m, C, C, 25, T.MOUNTAIN);
+    circle(m, C, C, 15, T.GRASS);
+    circle(m, C, C, 7, T.SHALLOW); circle(m, C, C, 5, T.DEEP);
+    for (let k = 0; k < 4; k++) {
+      const a = 22.5 + k * 90; const [x0, y0] = polar(C, C, 12, a), [x1, y1] = polar(C, C, 28, a);
+      line(m, x0, y0, x1, y1, 3.2, T.ROAD);
+    }
+    const order = [0, 4, 2, 6, 1, 5, 3, 7];
+    for (const i of order) m.spawns.push(polar(C, C, 50, -90 + i * 45));
+    for (let k = 0; k < 16; k++) m.villages.push(polar(C, C, 37, -90 + 11.25 + k * 22.5));
+    for (let k = 0; k < 8; k++) m.villages.push(polar(C, C, 57, -90 + 22.5 + k * 45));
+    for (let k = 0; k < 4; k++) m.villages.push(polar(C, C, 10.5, 67.5 + k * 90));
+    for (let k = 0; k < 4; k++) m.deposits.push(polar(C, C, 11, k * 90 + 20));
+    for (let k = 0; k < 8; k++) m.deposits.push(polar(C, C, 33, -90 + 22.5 + k * 45));
+    return m;
+  }
+
+  function archipelago() {
+    const S = 128, C = 64, m = newMap(S, S, T.DEEP);
+    m.name = 'Archipelago'; m.maxPlayers = 8;
+    const island = (x, y, r) => { circle(m, x, y, r + 2, T.SHALLOW); circle(m, x, y, r + 1, T.SAND); circle(m, x, y, r, T.GRASS); };
+    const sp = [], sm = [], mid = [];
+    for (let k = 0; k < 8; k++) {
+      sp.push(polar(C, C, 47, -90 + k * 45));
+      sm.push(polar(C, C, 52, -90 + 22.5 + k * 45));
+      mid.push(polar(C, C, 27, -90 + 22.5 + k * 45));
+    }
+    const ford = (a, b) => line(m, a[0], a[1], b[0], b[1], 3, T.SHALLOW, (t) => t === T.DEEP);
+    for (let k = 0; k < 8; k++) {
+      ford(sp[k], sm[k]); ford(sm[k], sp[(k + 1) % 8]); ford(sm[k], mid[k]); ford(mid[k], [C, C]);
+    }
+    island(C, C, 15);
+    for (const p of sp) island(p[0], p[1], 10);
+    for (const p of sm) island(p[0], p[1], 5);
+    for (const p of mid) island(p[0], p[1], 5);
+    scatter(m, T.FOREST, 0.12, 0.6, 41, isGrass);
+    scatter(m, T.HILL, 0.1, 0.66, 42, isGrass);
+    circle(m, C, C, 3, T.HILL);
+    const order = [0, 4, 2, 6, 1, 5, 3, 7];
+    for (const i of order) m.spawns.push(sp[i]);
+    for (let k = 0; k < 8; k++) {
+      m.villages.push(polar(C, C, 54, -90 + k * 45 + 7));
+      m.villages.push(sm[k]); m.villages.push(mid[k]);
+      m.deposits.push(polar(C, C, 27, -90 + 22.5 + k * 45 + 7));
+    }
+    for (let k = 0; k < 4; k++) { m.villages.push(polar(C, C, 9, 45 + k * 90)); m.deposits.push(polar(C, C, 7, k * 90)); }
+    return m;
+  }
+
+  function highlands() {
+    const S = 112, C = 56, m = newMap(S, S, T.GRASS);
+    m.name = 'Highlands'; m.maxPlayers = 6;
+    scatter(m, T.HILL, 0.07, 0.56, 51, isGrass);
+    scatter(m, T.FOREST, 0.11, 0.62, 52, isGrass);
+    scatter(m, T.WASTE, 0.06, 0.7, 53, isGrass);
+    for (let k = 0; k < 6; k++) {
+      const a = k * 60;
+      for (let r = 17; r <= 62; r += 0.5) {
+        if ((r > 29 && r < 34) || (r > 45 && r < 50)) continue;
+        const [x, y] = polar(C, C, r, a);
+        circle(m, x, y, 1.6, T.MOUNTAIN);
+      }
+    }
+    circle(m, C, C, 13, T.GRASS, (t) => t !== T.MOUNTAIN);
+    circle(m, C, C, 3, T.MOUNTAIN);
+    const order = [0, 3, 1, 4, 2, 5];
+    for (const i of order) m.spawns.push(polar(C, C, 40, 30 + i * 60));
+    for (let k = 0; k < 6; k++) {
+      const a = 30 + k * 60;
+      m.villages.push(polar(C, C, 24, a), polar(C, C, 51, a + 12), polar(C, C, 40, a - 18), polar(C, C, 40, a + 18));
+      m.deposits.push(polar(C, C, 9, a), polar(C, C, 30, a + 8));
+    }
+    return m;
+  }
+
+  const PRESETS = {
+    crossroads: { name: 'Crossroads', players: 4, size: '96x96', desc: 'Four quadrants divided by rivers with bridges. Classic 1v1 to 4-way.', make: crossroads },
+    twinrivers: { name: 'Twin Rivers', players: 6, size: '128x80', desc: 'Two meandering rivers split the land. A rich central valley.', make: twinRivers },
+    ring: { name: 'The Ring', players: 8, size: '128x128', desc: 'Eight nations circle a mountain fortress with a treasure-filled crater.', make: theRing },
+    archipelago: { name: 'Archipelago', players: 8, size: '128x128', desc: 'Island nations linked by shallow fords. Hover tanks and air rule here.', make: archipelago },
+    highlands: { name: 'Highlands', players: 6, size: '112x112', desc: 'Six valleys walled by mountain ridges with narrow passes.', make: highlands },
+  };
+
+  // ---------------------------------------------------------------- procedural
+  const SIZES = { small: 80, medium: 112, large: 144, huge: 176 };
+  const STYLES = { continents: 'Continents', lakes: 'Lakes', highlands: 'Highlands', islands: 'Islands' };
+
+  function procedural(opts) {
+    const size = SIZES[opts.size] || 112;
+    const seed = opts.seed >>> 0;
+    const N = Math.max(2, opts.players);
+    const rng = Util.rng(seed);
+    const m = newMap(size, size, T.GRASS);
+    m.name = 'Random ' + (STYLES[opts.style] || 'Continents');
+    const style = opts.style || 'continents';
+    const C = size / 2;
+
+    // spawns spread on a ring
+    const R = size * (N <= 2 ? 0.34 : 0.37);
+    const a0 = rng() * Math.PI * 2;
+    for (let i = 0; i < N; i++) {
+      const a = a0 + (i * Math.PI * 2) / N + rng.range(-0.12, 0.12);
+      const r = R + rng.range(-size * 0.03, size * 0.03);
+      m.spawns.push([Math.round(Util.clamp(C + Math.cos(a) * r, 7, size - 7)), Math.round(Util.clamp(C + Math.sin(a) * r, 7, size - 7))]);
+    }
+
+    const n1 = Util.valueNoise(seed + 1), n2 = Util.valueNoise(seed + 2), n3 = Util.valueNoise(seed + 3);
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+      let e = Util.fbm(n1, x / 20, y / 20, 5);
+      e = (e - 0.5) * 1.9 + 0.5;
+      const dC = Math.hypot(x - C, y - C) / (size / 2);
+      if (style === 'lakes') e += 0.07;
+      if (style === 'continents') e += 0.1 - Math.max(0, dC - 0.78) * 1.0;
+      if (style === 'islands') e -= 0.13;
+      if (style === 'highlands') e += 0.06;
+      let minSp = 1e9;
+      for (const [sx, sy] of m.spawns) minSp = Math.min(minSp, Math.hypot(x - sx, y - sy));
+      if (minSp < 11) e = Math.max(e, 0.42 + 0.2 * (1 - minSp / 11));
+      if (minSp < 11 && e > 0.66) e = 0.6;
+      const moist = Util.fbm(n2, x / 13, y / 13, 3);
+      let t;
+      if (e < 0.29) t = T.DEEP;
+      else if (e < 0.35) t = T.SHALLOW;
+      else if (e < 0.38) t = T.SAND;
+      else if (e < 0.7) t = moist > 0.6 ? T.FOREST : moist < 0.33 ? T.WASTE : T.GRASS;
+      else if (e < 0.78) t = T.HILL;
+      else t = T.MOUNTAIN;
+      if (style === 'highlands' && e > 0.4 && minSp > 9) {
+        const ridge = 1 - Math.abs(2 * Util.fbm(n3, x / 15, y / 15, 4) - 1);
+        if (ridge > 0.9) t = T.MOUNTAIN; else if (ridge > 0.84 && t !== T.MOUNTAIN) t = T.HILL;
+      }
+      m.tiles[y * size + x] = t;
+    }
+
+    // villages
+    const density = opts.villages === 'few' ? 400 : opts.villages === 'many' ? 190 : 270;
+    const target = Math.round((size * size) / density) + N;
+    const okSpot = (x, y) => {
+      for (let dy = -1; dy <= 0; dy++) for (let dx = -1; dx <= 0; dx++) {
+        const t = get(m, x + dx, y + dy);
+        if (!isLand(t)) return false;
+      }
+      return true;
+    };
+    let tries = 0;
+    while (m.villages.length < target && tries++ < 6000) {
+      const x = rng.int(4, size - 5), y = rng.int(4, size - 5);
+      if (!okSpot(x, y)) continue;
+      if (m.spawns.some(([a, b]) => Math.hypot(a - x, b - y) < 10)) continue;
+      if (m.villages.some(([a, b]) => Math.hypot(a - x, b - y) < 8)) continue;
+      m.villages.push([x, y]);
+    }
+    // deposits near villages + scattered
+    for (const [vx, vy] of m.villages) {
+      if (!rng.chance(0.45)) continue;
+      const a = rng() * Math.PI * 2, r = rng.range(2.5, 3.5);
+      m.deposits.push([Math.round(vx + Math.cos(a) * r), Math.round(vy + Math.sin(a) * r)]);
+    }
+    let extra = N * 2 + Math.round(size / 20); tries = 0;
+    while (extra > 0 && tries++ < 3000) {
+      const x = rng.int(3, size - 4), y = rng.int(3, size - 4);
+      if (!isLand(get(m, x, y))) continue;
+      if (m.spawns.some(([a, b]) => Math.hypot(a - x, b - y) < 8)) continue;
+      if (m.deposits.some(([a, b]) => Math.hypot(a - x, b - y) < 5)) continue;
+      m.deposits.push([x, y]); extra--;
+    }
+    return m;
+  }
+
+  // ---------------------------------------------------------------- post-processing
+  function flatten(m, cx, cy, r) {
+    for (let y = cy - r; y <= cy + r; y++) for (let x = cx - r; x <= cx + r; x++) {
+      if (!inb(m, x, y)) continue;
+      const d = Math.hypot(x + 0.5 - cx, y + 0.5 - cy);
+      if (d > r + 0.3) continue;
+      const t = get(m, x, y);
+      if (t === T.MOUNTAIN || t === T.DEEP || t === T.FOREST || t === T.HILL || (t === T.SHALLOW && d < r - 0.5)) set(m, x, y, T.GRASS);
+    }
+    for (let y = cy - 1; y <= cy; y++) for (let x = cx - 1; x <= cx; x++) set(m, x, y, T.GRASS);
+  }
+
+  function components(m) {
+    const W = m.w, H = m.h, lab = new Int32Array(W * H).fill(-1);
+    let c = 0;
+    const q = new Int32Array(W * H);
+    for (let i = 0; i < W * H; i++) {
+      if (lab[i] >= 0 || TERRAIN[m.tiles[i]].ground <= 0) continue;
+      let h = 0, t = 0; q[t++] = i; lab[i] = c;
+      while (h < t) {
+        const cur = q[h++], x = cur % W, y = (cur / W) | 0;
+        const nb = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+        for (const [dx, dy] of nb) {
+          const nx = x + dx, ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+          const ni = ny * W + nx;
+          if (lab[ni] >= 0 || TERRAIN[m.tiles[ni]].ground <= 0) continue;
+          lab[ni] = c; q[t++] = ni;
+        }
+      }
+      c++;
+    }
+    return lab;
+  }
+
+  // Carve fords/passes so every point of interest is reachable by ground from the first spawn.
+  function ensureConnectivity(m, points) {
+    const W = m.w, H = m.h;
+    for (let guard = 0; guard < 60; guard++) {
+      const lab = components(m);
+      const main = lab[points[0][1] * W + points[0][0]];
+      const bad = points.find(([x, y]) => lab[y * W + x] !== main);
+      if (!bad) return;
+      // Dijkstra from bad point to nearest main tile
+      const dist = new Float32Array(W * H).fill(Infinity), from = new Int32Array(W * H).fill(-1);
+      const heap = new Util.Heap();
+      const s = bad[1] * W + bad[0]; dist[s] = 0; heap.push(s, 0);
+      let goal = -1;
+      while (heap.size) {
+        const cur = heap.pop();
+        if (lab[cur] === main) { goal = cur; break; }
+        const x = cur % W, y = (cur / W) | 0;
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const nx = x + dx, ny = y + dy;
+          if (nx < 1 || ny < 1 || nx >= W - 1 || ny >= H - 1) continue;
+          const ni = ny * W + nx, t = m.tiles[ni];
+          const c = TERRAIN[t].ground > 0 ? 1 : t === T.DEEP ? 3 : 5;
+          const nd = dist[cur] + c;
+          if (nd < dist[ni]) { dist[ni] = nd; from[ni] = cur; heap.push(ni, nd); }
+        }
+      }
+      if (goal < 0) return;
+      for (let cur = goal; cur >= 0; cur = from[cur]) {
+        const x = cur % W, y = (cur / W) | 0;
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+          const t = get(m, x + dx, y + dy);
+          if (t === T.DEEP) set(m, x + dx, y + dy, T.SHALLOW);
+          else if (t === T.MOUNTAIN) set(m, x + dx, y + dy, T.HILL);
+        }
+      }
+    }
+  }
+
+  function finalize(m, seed) {
+    const rng = Util.rng(seed ^ 0x5bd1e995);
+    const W = m.w;
+    // dedupe / clamp villages
+    const vill = [];
+    for (const [x, y] of m.villages) {
+      if (x < 2 || y < 2 || x > m.w - 3 || y > m.h - 3) continue;
+      if (m.spawns.some(([a, b]) => Math.abs(a - x) < 5 && Math.abs(b - y) < 5)) continue;
+      if (vill.some(([a, b]) => Math.abs(a - x) < 4 && Math.abs(b - y) < 4)) continue;
+      vill.push([x, y]);
+    }
+    m.villages = vill;
+    for (const [x, y] of m.spawns) flatten(m, x, y, 3);
+    for (const [x, y] of m.villages) flatten(m, x, y, 2);
+    // guarantee two deposits near each spawn
+    const inCity = (x, y) => [...m.spawns, ...m.villages].some(([a, b]) => x >= a - 2 && x <= a + 1 && y >= b - 2 && y <= b + 1);
+    for (const [sx, sy] of m.spawns) {
+      let have = m.deposits.filter(([x, y]) => Math.hypot(x + 0.5 - sx, y + 0.5 - sy) < 4.6).length;
+      let tries = 0;
+      while (have < 2 && tries++ < 200) {
+        const a = rng() * Math.PI * 2, r = rng.range(2.9, 4.0);
+        const x = Math.floor(sx + Math.cos(a) * r), y = Math.floor(sy + Math.sin(a) * r);
+        if (inCity(x, y) || m.deposits.some(([a2, b2]) => Math.abs(a2 - x) + Math.abs(b2 - y) < 2)) continue;
+        m.deposits.push([x, y]); have++;
+      }
+    }
+    // clean deposits
+    const deps = [];
+    for (const [x, y] of m.deposits) {
+      if (!inb(m, x, y) || inCity(x, y)) continue;
+      if (deps.some(([a, b]) => a === x && b === y)) continue;
+      const t = get(m, x, y);
+      if (t !== T.ROAD && t !== T.SAND) set(m, x, y, T.GRASS);
+      deps.push([x, y]);
+    }
+    m.deposits = deps;
+    const pts = [...m.spawns, ...m.villages, ...m.deposits];
+    ensureConnectivity(m, pts);
+    m.deposits = m.deposits.map(([x, y]) => ({ x, y }));
+    m.villages = m.villages.map(([x, y]) => ({ x, y }));
+    m.spawns = m.spawns.map(([x, y]) => ({ x, y }));
+    void W;
+    return m;
+  }
+
+  // cfg.map = { kind:'preset', id } | { kind:'random', size, style, villages }
+  function build(cfg) {
+    const nPlayers = cfg.players.length;
+    let m;
+    if (cfg.map.kind === 'preset') {
+      m = PRESETS[cfg.map.id].make();
+    } else {
+      m = procedural({ size: cfg.map.size, style: cfg.map.style, villages: cfg.map.villages, seed: cfg.seed, players: nPlayers });
+    }
+    finalize(m, cfg.seed);
+    // choose spawns (presets list them in balanced order), shuffle player assignment
+    const chosen = m.spawns.slice(0, nPlayers);
+    const unused = m.spawns.slice(nPlayers);
+    Util.rng(cfg.seed + 99).shuffle(chosen);
+    m.playerSpawns = chosen;
+    // unused spawns of preset maps become extra villages
+    for (const s of unused) m.villages.push(s);
+    return m;
+  }
+
+  return { build, PRESETS, SIZES, STYLES };
+})();
