@@ -5,7 +5,7 @@ const UI = (() => {
   let App = null;
   const $ = (s) => document.querySelector(s);
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  const settings = { master: 0.7, sfx: 0.8, ui: 0.8, edgeScroll: true, scrollSpeed: 1, alwaysBars: false, shadows: true, showGuide: true, sbCollapsed: false };
+  const settings = { master: 0.7, sfx: 0.8, ui: 0.8, edgeScroll: true, scrollSpeed: 1, alwaysBars: false, shadows: true, showGuide: true, sbCollapsed: false, leftCommand: true };
   let modalKind = null, modalRefresh = null, modalPaused = false;
   let cardSlots = [], cardSig = '', selSig = null, hudT = 0, sbT = 0, notes = [], tipSlot = -1;
   let hintT = 0, guideDone = new Set(), guideSig = '';
@@ -141,6 +141,7 @@ const UI = (() => {
       showSlotTip(cardSlots[tipSlot], b);
     });
     $('#card').addEventListener('mouseleave', hideTip);
+    $('#build-tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) setTab(+b.dataset.tab); });
     // generic [data-tip] tooltips
     document.addEventListener('mouseover', (e) => {
       const el = e.target.closest('[data-tip]');
@@ -330,7 +331,7 @@ const UI = (() => {
     showScreen('hud');
     closeModal();
     notes = []; $('#notes').innerHTML = ''; $('#proposals').innerHTML = '';
-    cardSig = ''; selSig = null; guideSig = ''; guideDone = new Set();
+    cardSig = ''; selSig = null; guideSig = ''; guideDone = new Set(); tab = 4; renderTabs();
     const g = App.game;
     note(`${MODES[g.mode].name}: ${MODES[g.mode].desc}`, 'info');
     updateGuide(true);
@@ -359,6 +360,7 @@ const UI = (() => {
       $('#res-pop').classList.toggle('full', pu >= p.popCap);
       $('#r-cities').textContent = p.cities;
       $('#r-terr').textContent = (p.terr * 100).toFixed(1) + '%';
+      $('#res-land').classList.toggle('hidden', g.mode !== 'territory');
       const ob = $('#orbital-btn');
       if (g.has(me, 'orbital') && p.alive) {
         ob.classList.remove('hidden');
@@ -453,12 +455,12 @@ const UI = (() => {
       : g.mode === 'domination' ? { title: 'Destroy the rival Cores', how: 'Each capital is a Core with heavy armor. Declare war (F3) and pound an enemy capital to zero — that nation falls.' }
       : { title: 'Conquer your rivals', how: 'Declare war (F3), bombard an enemy city below 25% HP, then walk infantry in to capture it.' };
     return [
-      { title: 'Build a Barracks', how: `Select an <b>Engineer</b>, press <kbd>Q</kbd>, then click inside your borders.`, done: own('barracks') },
-      { title: 'Capture a village', how: 'Select soldiers or Engineers and <b>right-click a grey village</b>. Engineers capture fastest.', done: p.cities >= 2 },
-      { title: 'Mine Xenite', how: `Build an <b>Extractor</b> (<kbd>T</kbd>) on a glowing purple crystal inside your borders.`, done: own('extractor') },
-      { title: 'Train 6 soldiers', how: `Select the Barracks and press <kbd>Q</kbd> to train Riflemen. Right-click the ground to set a rally point.`, done: army >= 6 },
-      { title: 'Grow a city', how: `Select a city and press <kbd>W</kbd>. Bigger cities earn more, claim more land and get guns.`, done: g.buildings.some((b) => !b.dead && b.isCity && b.owner === me && b.level >= 3) },
-      { title: 'Research a technology', how: `Build a <b>Research Lab</b> (<kbd>R</kbd>), then open Research with <kbd>F2</kbd>.`, done: p.techs.size > 0 || p.researching.size > 0 },
+      { title: 'Build a Barracks', how: `In the build bar (bottom right) open <b>Military</b>, click <b>Barracks</b>, then click near your city.`, done: own('barracks') },
+      { title: 'Capture a village', how: 'Drag a box around your soldiers, then <b>click a grey village</b>. They take it by standing next to it.', done: p.cities >= 2 },
+      { title: 'Mine Xenite', how: `Open <b>Economy</b> → <b>Extractor</b> and click a glowing purple crystal near your city. Farms add credits.`, done: own('extractor') },
+      { title: 'Train 6 soldiers', how: `Open <b>Infantry</b> and click <b>Rifleman</b> a few times. They appear at your Barracks.`, done: army >= 6 },
+      { title: 'Grow a city', how: `Click your city and press <b>Grow</b> (<kbd>U</kbd>). Bigger cities earn more and get guns.`, done: g.buildings.some((b) => !b.dead && b.isCity && b.owner === me && b.level >= 3) },
+      { title: 'Research a technology', how: `Build a <b>Lab</b> (Economy tab), then open Research with <kbd>F2</kbd>.`, done: p.techs.size > 0 || p.researching.size > 0 },
       { title: 'Make a friend', how: `Open Diplomacy (<kbd>F3</kbd>) and offer <b>Peace</b> — treaties pay trade income.`, done: g.dip.treatyCount(me) > 0 },
       { title: goal.title, how: goal.how, done: false, final: true },
     ];
@@ -578,18 +580,18 @@ const UI = (() => {
     const rel = owner >= 0 && me >= 0 ? g.dip.get(me, owner) : null;
     let title = e.isCity ? e.name + (e.capital ? ' ★' : '') : e.def.name;
     let who = '', hint = '';
-    if (owner < 0) { who = 'Neutral village'; hint = 'Right-click with soldiers or Engineers to capture.'; }
+    if (owner < 0) { who = 'Neutral village'; hint = 'Select soldiers, then click it to capture.'; }
     else if (owner === me) {
       who = 'Yours';
       if (e.isCity) hint = `Level ${e.level} — select it to train Engineers or grow it.`;
       else if (e.def.mine) hint = 'Hidden from enemies.';
-      else if (e.cargo) hint = `Carrying ${e.cargo.length}. Right-click it with ${e.def.cargo.carries === 'inf' ? 'infantry' : 'ground units'} to board.`;
+      else if (e.cargo) hint = `Carrying ${e.cargo.length}. Select ${e.def.cargo.carries === 'inf' ? 'infantry' : 'ground units'} and click it to board.`;
       else if (e.burning) hint = 'On fire! Repair it with an Engineer to put it out.';
       else if (e.kind === 'building' && !e.built) hint = 'Under construction — needs an Engineer.';
     } else {
       who = `<span style="color:${p.color}">${esc(p.name)}</span> · ${rel === 'war' ? '<b class="bad">At war</b>' : REL_LABEL[rel]}`;
       if (rel === 'war' && e.isCity && e.capital && g.mode === 'domination') hint = 'Enemy Core — destroy it to knock them out!';
-      else if (rel === 'war') hint = e.isCity ? (e.hp <= e.maxHp * 0.25 ? 'Weakened! Walk infantry in to capture it.' : 'Bombard below 25% HP, then capture with infantry.') : 'Right-click with units to attack.';
+      else if (rel === 'war') hint = e.isCity ? (e.hp <= e.maxHp * 0.25 ? 'Weakened! Walk infantry in to capture it.' : 'Bombard below 25% HP, then capture with infantry.') : 'Select units, then click it to attack.';
       else if (rel === 'alliance') hint = 'Your ally.';
       else hint = 'Attacking them will declare war.';
     }
@@ -601,6 +603,19 @@ const UI = (() => {
   }
 
   // ================================================================ command card
+  // ---------------------------------------------------------------- build bar (always available, Mini Empires-style)
+  const TABS = [
+    { id: 'infantry', label: 'Infantry', icon: 'pop', items: ['engineer', 'rifleman', 'scout', 'gunner', 'rocket', 'sniper', 'exo', 'medic'] },
+    { id: 'vehicles', label: 'Vehicles', icon: 'speed', items: ['buggy', 'lighttank', 'transporter', 'tank', 'missiletruck', 'artillery', 'hovertank', 'titan'] },
+    { id: 'airsea', label: 'Air & Sea', icon: 'bolt', items: ['drone', 'chopper', 'gunship', 'builderboat', 'speedboat', 'barge', 'destroyer', 'submarine'] },
+    { id: 'economy', label: 'Economy', icon: 'credits', items: ['farm', 'extractor', 'goldmine', 'oilrig', 'depot', 'lab', 'radar'] },
+    { id: 'military', label: 'Military', icon: 'build', items: ['barracks', 'factory', 'hangar', 'harbor', 'hospital'] },
+    { id: 'defense', label: 'Defense', icon: 'shield', items: ['wall', 'gate', 'turret', 'cannonturret', 'samsite', 'plasmatower', 'mine', 'navalmine'] },
+  ];
+  const ITEM_KEYS = ['Q', 'W', 'E', 'R', 'A', 'S', 'D', 'F'];
+  const TAB_KEYS = ['Z', 'X', 'C', 'V', 'B', 'N'];
+  let tab = 0;
+
   function unitStatsDesc(def) {
     const w = def.weapon;
     let s = esc(def.desc);
@@ -616,128 +631,66 @@ const UI = (() => {
 
   function buildCard() {
     const g = App.game, me = g.humanId, inp = App.input;
-    const slots = new Array(15).fill(null);
-    slots.title = 'Commands';
+    const slots = new Array(8).fill(null);
     if (me < 0 || g.humanDefeated) return slots;
-    const own = inp.selected().filter((e) => e.owner === me);
-    if (!own.length) { slots.title = inp.selected().length ? 'Not yours' : 'Commands'; return slots; }
     const p = g.players[me];
-    const units = own.filter((e) => e.kind === 'unit');
-    const put = (i, s) => { slots[i] = Object.assign({ key: CARD_KEYS[i], label: s.title }, s); };
-    if (units.length) {
-      const armed = units.some((u) => u.def.weapon);
-      const engs = units.filter((u) => u.def.builder);
-      slots.title = engs.length === units.length ? 'Engineer · Build' : engs.length ? 'Army & Engineers' : units.some((u) => u.cargo) ? 'Transport' : 'Army orders';
-      if (armed) {
-        put(5, { svg: 'attack', title: 'Attack Move', label: 'Attack', desc: 'Move to a spot and fight every enemy on the way. Press <kbd>A</kbd>, then left-click the ground.', active: inp.mode === 'amove', action: () => inp.setMode('amove') });
-        put(7, { svg: 'hold', title: 'Hold Position', label: 'Hold', desc: 'Stay put and only shoot enemies in range.', action: () => { g.cmdHold(me, units.map((u) => u.id)); Sound.play('move'); } });
+    TABS[tab].items.forEach((type, i) => {
+      const key = ITEM_KEYS[i];
+      if (UNITS[type]) {
+        const def = UNITS[type];
+        const prodName = def.producer === 'city' ? 'city' : BUILDINGS[def.producer].name;
+        const hasProducer = g.producersOf(me, type).length > 0;
+        const locked = def.tech && !g.has(me, def.tech) ? `Research ${TECHS[def.tech].name} first` : !hasProducer ? `Build a ${prodName} first` : null;
+        const cnt = g.buildings.reduce((n, b) => n + (b.owner === me && !b.dead ? b.queue.filter((q) => q.type === type).length : 0), 0);
+        slots[i] = {
+          key, icon: Sprites.icon(type, p.color), title: def.name, label: SHORT[type] || def.name,
+          desc: unitStatsDesc(def) + `<div class="tt-note">Trained at your ${prodName}. New units walk to its rally point.</div>`,
+          cost: def.cost, pop: def.pop, time: def.buildTime, locked, poor: !g.canAfford(me, def.cost), count: cnt || '',
+          action: () => {
+            if (locked) { flashHint(locked); Sound.play('error'); return; }
+            const r = g.cmdTrainAny(me, type);
+            if (!r.ok) { flashHint(r.reason || 'Cannot train'); Sound.play('error'); } else Sound.play('build');
+          },
+        };
+      } else {
+        const def = BUILDINGS[type];
+        const locked = def.tech && !g.has(me, def.tech) ? `Research ${TECHS[def.tech].name} first` : null;
+        const extra = def.incC ? `<div class="tt-good">${ic('credits')}+${def.incC} credits/s</div>` : def.incX ? `<div class="tt-good">${ic('xenite')}+${def.incX} xenite/s</div>` : '';
+        const owned = g.buildings.filter((b) => !b.dead && b.owner === me && b.type === type).length;
+        slots[i] = {
+          key, icon: Sprites.icon(type, p.color), title: def.name, label: SHORT[type] || def.name,
+          desc: esc(def.desc) + extra + (def.weapon ? `<div class="tt-stats"><span>${ic('sword')}${def.weapon.dmg} dmg</span><span>${ic('range')}Range ${def.weapon.range}</span><span>${def.weapon.air && def.weapon.ground ? 'Ground + air' : def.weapon.air ? 'Air only' : 'Ground only'}</span></div>` : '') +
+            `<div class="tt-note">${def.line ? 'Click and drag to build a line.' : 'Click it, then click where to build. It builds itself — nearby Engineers make it faster.'}</div>`,
+          cost: def.cost, time: def.buildTime, locked, poor: !g.canAfford(me, def.cost), count: owned || '', owned: true,
+          active: inp.mode === 'place' && inp.placeType === type,
+          action: () => { if (locked) { flashHint(locked); Sound.play('error'); return; } inp.startPlacement(type); },
+        };
       }
-      put(6, { svg: 'stop', title: 'Stop', label: 'Stop', desc: 'Cancel current orders.', action: () => { g.cmdStop(me, units.map((u) => u.id)); } });
-      const transports = units.filter((u) => u.cargo && u.cargo.length);
-      if (transports.length) {
-        const n = transports.reduce((a, t) => a + t.cargo.length, 0);
-        put(9, { svg: 'upgrade', title: 'Unload', label: `Unload ${n}`, desc: 'Drop off everyone aboard next to the transport. Boats must be next to the shore.', action: () => {
-          const k = g.cmdUnload(me, transports.map((t) => t.id));
-          if (!k) { flashHint('No room to unload here — move next to open land'); Sound.play('error'); } else Sound.play('move');
-        } });
-      }
-      if (engs.length) {
-        const builds = [...new Set(engs.flatMap((e) => e.def.builds))];
-        const pages = UNITS.engineer.builds.every((t) => builds.includes(t))
-          ? [[['barracks', 0], ['factory', 1], ['hangar', 2], ['harbor', 3], ['hospital', 4], ['lab', 10], ['depot', 11], ['radar', 12]],
-             [['farm', 0], ['extractor', 1], ['goldmine', 2]],
-             [['wall', 0], ['gate', 1], ['turret', 2], ['cannonturret', 3], ['samsite', 4], ['plasmatower', 10], ['mine', 11]]]
-          : [builds.map((t, i) => [t, i < 5 ? i : i + 5])];
-        if (buildPage >= pages.length) buildPage = 0;
-        const PAGE_NAMES = ['Base', 'Economy', 'Defense'];
-        if (pages.length > 1) {
-          slots.title = `Engineer · ${PAGE_NAMES[buildPage]}`;
-          pages.forEach((_, pi) => {
-            if (pi === buildPage) return;
-            const idx = [13, 14][pages.filter((__, k) => k !== buildPage).indexOf(_)];
-            put(idx, { svg: ['build', 'credits', 'shield'][pi], title: `${PAGE_NAMES[pi]} buildings`, label: PAGE_NAMES[pi], desc: pi === 0 ? 'Barracks, factories, harbor, hospital, labs…' : pi === 1 ? 'Farms, Xenite Extractors and Gold Mines.' : 'Walls, gates, turrets, missile defense and mines.', action: () => { buildPage = pi; cardSig = ''; } });
-          });
-        } else slots.title = engs.every((e) => e.naval) ? 'Builder Boat · Build' : slots.title;
-        for (const [type, i] of pages[buildPage]) {
-          const def = BUILDINGS[type];
-          const locked = def.tech && !g.has(me, def.tech) ? `Research ${TECHS[def.tech].name} first` : null;
-          const extra = def.incC ? `<div class="tt-good">${ic('credits')}+${def.incC} credits/s</div>` : def.incX ? `<div class="tt-good">${ic('xenite')}+${def.incX} xenite/s</div>` : '';
-          put(i, {
-            icon: Sprites.icon(type, p.color), title: def.name, label: SHORT[type],
-            desc: esc(def.desc) + extra + (def.weapon ? `<div class="tt-stats"><span>${ic('sword')}${def.weapon.dmg} dmg</span><span>${ic('range')}Range ${def.weapon.range}</span><span>${def.weapon.air && def.weapon.ground ? 'Ground + air' : def.weapon.air ? 'Air only' : 'Ground only'}</span></div>` : '') +
-              `<div class="tt-note">${def.line ? 'Click and drag to build a line.' : 'Click, then place it. Hold Shift to place several.'}</div>`,
-            cost: def.cost, time: def.buildTime, locked, poor: !g.canAfford(me, def.cost), active: inp.mode === 'place' && inp.placeType === type,
-            action: () => { if (locked) { flashHint(locked); Sound.play('error'); return; } inp.startPlacement(type); },
-          });
-        }
-        put(8, { svg: 'repair', title: 'Repair', label: 'Repair', desc: 'Click a damaged building or city to repair it — this also puts out fires. Click an unfinished one to help build it.', active: inp.mode === 'repair', action: () => inp.setMode('repair') });
-      }
-      return slots;
-    }
-    const b = own[0];
-    const same = own.filter((e) => e.type === b.type && e.built);
-    slots.title = b.isCity ? 'City · Train & Grow' : b.def.produces ? `${b.def.name} · Train` : b.def.name;
-    if (!b.built) {
-      slots.title = 'Under construction';
-      put(14, { svg: 'cancel', title: 'Cancel Construction', label: 'Cancel', desc: 'Stop building and get 75% of the cost back.', action: () => { g.cmdDemolish(me, b.id); } });
-      return slots;
-    }
-    const train = (type) => {
-      const best = same.filter((x) => !(x.isCity && x.upgrade)).sort((a, c) => a.queue.length - c.queue.length)[0];
-      if (!best) { flashHint('This city is busy growing'); Sound.play('error'); return; }
-      const r = g.cmdTrain(me, best.id, type);
-      if (!r.ok) { flashHint(r.reason || 'Cannot train'); Sound.play('error'); } else Sound.play('build');
-    };
-    (b.def.produces || []).forEach((type, i) => {
-      const def = UNITS[type];
-      const locked = def.tech && !g.has(me, def.tech) ? `Research ${TECHS[def.tech].name} first` : null;
-      const cnt = same.reduce((s, x) => s + x.queue.filter((q) => q.type === type).length, 0);
-      put(i, {
-        icon: Sprites.icon(type, p.color), title: def.name, label: SHORT[type], desc: unitStatsDesc(def), cost: def.cost, pop: def.pop, time: def.buildTime,
-        locked, poor: !g.canAfford(me, def.cost), count: cnt || '', action: () => { if (locked) { flashHint(locked); Sound.play('error'); return; } train(type); },
-      });
     });
-    if (b.isCity) {
-      const nx = g.upgradeInfo(b);
-      if (nx) {
-        const cur = CITY.levels[b.level];
-        const locked = nx.tech && !g.has(me, nx.tech) ? `Research ${TECHS[nx.tech].name} first` : b.upgrade ? 'Already growing' : null;
-        put(1, {
-          svg: 'upgrade', title: `Grow to Level ${b.level + 1}`, label: `Grow Lv${b.level + 1}`, cost: nx.cost, time: nx.time,
-          desc: `<div class="tt-stats"><span>${ic('credits')}+${(nx.income - cur.income).toFixed(1)}/s income</span><span>${ic('pop')}+${nx.pop - cur.pop} pop</span><span>${ic('land')}Borders ${cur.radius}→${nx.radius}</span><span>${ic('shield')}${nx.hp} HP</span></div>${b.level === 1 ? '<div class="tt-good">' + ic('check') + 'Adds defensive guns</div>' : ''}<div class="tt-note">Training pauses while the city grows.</div>`,
-          locked, poor: !g.canAfford(me, nx.cost), action: () => { const r = g.cmdUpgrade(me, b.id); if (!r.ok) { flashHint(r.reason || 'Cannot grow'); Sound.play('error'); } else Sound.play('build'); },
-        });
-      }
-    }
-    if (b.type === 'lab') {
-      put(0, { svg: 'research', title: 'Research', label: 'Research', desc: 'Open the technology tree (F2) to unlock new units and upgrades.', action: () => openResearch() });
-      if (b.research) put(9, { svg: 'cancel', title: 'Cancel Research', label: 'Cancel', desc: 'Stop and get a full refund.', action: () => g.cmdCancelResearch(me, b.id) });
-    }
-    if (!b.isCity) put(14, { svg: 'trash', title: 'Demolish', label: 'Demolish', desc: 'Destroy this building. No refund.', action: () => confirm(`Demolish ${b.def.name}?`, () => { for (const x of same) g.cmdDemolish(me, x.id); }) });
     return slots;
   }
+
+  function renderTabs() {
+    $('#build-tabs').innerHTML = TABS.map((t, i) => `<button class="btab ${i === tab ? 'on' : ''}" data-tab="${i}" data-tip="${t.label} <kbd>${TAB_KEYS[i]}</kbd>">${ic(t.icon)}<span>${t.label}</span></button>`).join('');
+  }
+
+  function setTab(i) { tab = i; cardSig = ''; renderTabs(); hideTip(); }
 
   function updateCard() {
     const g = App.game;
     cardSlots = buildCard();
-    const sig = cardSlots.title + cardSlots.map((s) => s ? `${s.title}|${s.locked ? 1 : 0}|${s.poor ? 1 : 0}|${s.count}|${s.active ? 1 : 0}` : '-').join(',') + g.players[Math.max(0, g.humanId)].color;
+    const sig = tab + '|' + cardSlots.map((s) => s ? `${s.title}|${s.locked ? 1 : 0}|${s.poor ? 1 : 0}|${s.count}|${s.active ? 1 : 0}` : '-').join(',') + g.players[Math.max(0, g.humanId)].color;
     if (sig === cardSig) return;
-    const titleChanged = !cardSig.startsWith(cardSlots.title);
+    const tabChanged = !cardSig.startsWith(tab + '|');
     cardSig = sig;
-    $('#card-title').textContent = cardSlots.title;
-    if (cardSlots.every((s) => !s)) {
-      $('#card').innerHTML = `<div class="card-empty">${ic('info')}<span>${cardSlots.title === 'Not yours' ? 'You can only give orders to your own units.' : 'Select a unit or building to see what it can do.'}</span></div>`;
-      hideTip();
-      return;
-    }
+    if (tabChanged) renderTabs();
     $('#card').innerHTML = cardSlots.map((s, i) => {
       if (!s) return `<button class="cbtn empty" data-i="${i}" tabindex="-1"></button>`;
       const cls = ['cbtn', s.locked ? 'locked' : '', s.poor && !s.locked ? 'poor' : '', s.active ? 'on' : ''].join(' ');
-      const inner = s.icon ? `<img src="${s.icon}" alt="">` : ic(s.svg, 'cic');
       const cost = s.cost ? `<span class="ccost">${s.cost.c}${s.cost.x ? `<i>·${s.cost.x}</i>` : ''}</span>` : '';
-      return `<button class="${cls}" data-i="${i}"><kbd>${s.key}</kbd>${s.count ? `<span class="cnt">${s.count}</span>` : ''}${inner}<span class="clabel">${esc(s.label)}</span>${cost}</button>`;
+      return `<button class="${cls}" data-i="${i}"><kbd>${s.key}</kbd>${s.count ? `<span class="cnt ${s.owned ? 'own' : ''}">${s.count}</span>` : ''}<img src="${s.icon}" alt=""><span class="clabel">${esc(s.label)}</span>${cost}</button>`;
     }).join('');
-    if (titleChanged) hideTip();
+    if (tabChanged) hideTip();
     else if (tipSlot >= 0) { const b = $(`#card .cbtn[data-i="${tipSlot}"]`); if (b && cardSlots[tipSlot]) showSlotTip(cardSlots[tipSlot], b); else hideTip(); }
   }
 
@@ -746,8 +699,14 @@ const UI = (() => {
     if (s && s.action) s.action();
   }
 
+  // keyboard: Q W E R / A S D F = items of the open tab, Z X C V B N = tabs, G = unload, U = grow city
   function cardKey(key) {
-    const i = CARD_KEYS.indexOf(key.toUpperCase());
+    const k = key.toUpperCase();
+    const ti = TAB_KEYS.indexOf(k);
+    if (ti >= 0) { setTab(ti); return true; }
+    const act = selActions.find((a) => a.key === k);
+    if (act) { act.action(); selSig = null; return true; }
+    const i = ITEM_KEYS.indexOf(k);
     if (i < 0) return false;
     cardSlots = buildCard();
     if (!cardSlots[i]) return false;
@@ -756,6 +715,43 @@ const UI = (() => {
     runSlot(i);
     cardSig = '';
     return true;
+  }
+
+  // ---------------------------------------------------------------- selection actions (Stop, Grow, Unload…)
+  let selActions = [];
+  function buildSelActions(sel) {
+    const g = App.game, me = g.humanId, inp = App.input;
+    const acts = [];
+    const own = sel.filter((e) => e.owner === me);
+    if (!own.length || me < 0) return acts;
+    const units = own.filter((e) => e.kind === 'unit');
+    if (units.length) {
+      acts.push({ icon: 'stop', label: 'Stop', title: 'Cancel orders', action: () => g.cmdStop(me, units.map((u) => u.id)) });
+      if (units.some((u) => u.def.weapon)) acts.push({ icon: 'hold', label: 'Hold', title: 'Stay put and only shoot what is in range', action: () => { g.cmdHold(me, units.map((u) => u.id)); Sound.play('move'); } });
+      const transports = units.filter((u) => u.cargo && u.cargo.length);
+      if (transports.length) acts.push({ icon: 'upgrade', key: 'G', label: `Unload ${transports.reduce((n, t) => n + t.cargo.length, 0)}`, title: 'Drop everyone off next to the transport (boats: next to the shore)', action: () => {
+        if (!g.cmdUnload(me, transports.map((t) => t.id))) { flashHint('No room to unload here — move next to open land'); Sound.play('error'); } else Sound.play('move');
+      } });
+      if (units.some((u) => u.def.builder)) acts.push({ icon: 'repair', label: 'Repair', title: 'Click a damaged or unfinished building to repair or help build it', action: () => inp.setMode('repair') });
+      return acts;
+    }
+    const b = own[0];
+    if (!b.built) { acts.push({ icon: 'cancel', label: 'Cancel', title: 'Stop building and get 75% back', action: () => g.cmdDemolish(me, b.id) }); return acts; }
+    if (b.isCity) {
+      const nx = g.upgradeInfo(b);
+      if (nx) {
+        const locked = nx.tech && !g.has(me, nx.tech) ? `Research ${TECHS[nx.tech].name} first` : b.upgrade ? 'Already growing' : null;
+        acts.push({ icon: 'upgrade', key: 'U', primary: true, label: `Grow to Lv ${b.level + 1}`, cost: nx.cost, disabled: !!locked || !g.canAfford(me, nx.cost),
+          title: locked || `More income, population, defenses${g.mode === 'territory' ? ' and territory' : ' and a bigger build area'}. Training pauses while growing.`,
+          action: () => { const r = g.cmdUpgrade(me, b.id); if (!r.ok) { flashHint(locked || r.reason || 'Cannot grow'); Sound.play('error'); } else Sound.play('build'); } });
+      }
+    }
+    if (b.type === 'lab') {
+      acts.push({ icon: 'research', label: 'Research', title: 'Open the technology tree (F2)', primary: true, action: () => openResearch() });
+      if (b.research) acts.push({ icon: 'cancel', label: 'Cancel', title: 'Cancel research (full refund)', action: () => g.cmdCancelResearch(me, b.id) });
+    }
+    if (!b.isCity) acts.push({ icon: 'trash', label: 'Demolish', title: 'Destroy this building (no refund)', action: () => confirm(`Demolish ${b.def.name}?`, () => g.cmdDemolish(me, b.id)) });
+    return acts;
   }
 
   // ================================================================ selection panel
@@ -792,13 +788,15 @@ const UI = (() => {
   function updateSelection() {
     const g = App.game, sel = App.input.selected();
     const el = $('#selection');
-    const sig = sel.map((e) => e.id + ':' + Math.round(e.hp) + ':' + (e.queue ? e.queue.length + ':' + (e.queue[0] ? Math.round(e.queue[0].t) : '') : '') + (e.research ? Math.round(e.research.t) : '') + (e.upgrade ? Math.round(e.upgrade.t) : '') + (e.capture ? Math.round(e.capture.progress * 4) : '') + (e.order ? e.order.type + (e.target ? 1 : 0) : '') + (e.level || '') + e.owner + (e.built ? 1 : Math.round(e.progress * 100))).join(',');
+    const p0 = g.players[Math.max(0, g.humanId)];
+    selActions = buildSelActions(sel);
+    const sig = Math.floor(p0.credits / 50) + '|' + App.input.mode + '|' + sel.map((e) => e.id + ':' + (e.cargo ? e.cargo.length : '') + Math.round(e.hp) + ':' + (e.queue ? e.queue.length + ':' + (e.queue[0] ? Math.round(e.queue[0].t) : '') : '') + (e.research ? Math.round(e.research.t) : '') + (e.upgrade ? Math.round(e.upgrade.t) : '') + (e.capture ? Math.round(e.capture.progress * 4) : '') + (e.order ? e.order.type + (e.target ? 1 : 0) : '') + (e.level || '') + e.owner + (e.built ? 1 : Math.round(e.progress * 100))).join(',');
     if (sig === selSig) return;
     selSig = sig;
     if (!sel.length) {
       el.innerHTML = g.humanId >= 0 && !g.humanDefeated ? `<div class="sel-empty"><div class="sel-empty-title">Nothing selected</div>
-        <div class="tips"><span><kbd>Left-click</kbd> or drag to select</span><span><kbd>Right-click</kbd> to move, attack or capture</span>
-        <span><kbd>Tab</kbd> selects your army</span><span><kbd>H</kbd> jumps to your capital</span><span><kbd>Wheel</kbd> zoom · <kbd>[ ]</kbd> rotate</span><span><kbd>F1</kbd> help</span></div></div>`
+        <div class="tips"><span><kbd>Drag</kbd> a box around your units to select them</span><span><kbd>Click</kbd> the ground to move, an enemy to attack</span>
+        <span>Build &amp; train from the bar on the right ${ic('chevron', 'rot')}</span><span><kbd>Tab</kbd> selects your whole army</span><span><kbd>H</kbd> jumps home · <kbd>Esc</kbd> deselects</span><span><kbd>Wheel</kbd> zoom · <kbd>[ ]</kbd> rotate · <kbd>F1</kbd> help</span></div></div>`
         : '<div class="sel-empty"><div class="sel-empty-title">Spectating</div><div class="tips"><span>Watch the war unfold with full vision.</span></div></div>';
       return;
     }
@@ -814,10 +812,11 @@ const UI = (() => {
         }).join('') + '</div>';
       const mine = sel.every((e) => e.owner === g.humanId);
       const engs = sel.filter((e) => e.def.builder).length;
-      const hint = !mine ? '' : engs === sel.length ? 'Pick a building on the right, then click inside your borders to place it.'
-        : sel.some((e) => e.kind === 'building') ? 'Right-click the ground to set a rally point for new units.'
-        : `Right-click to move or attack · <kbd>A</kbd> + click to attack-move · <kbd>Ctrl</kbd>+<kbd>1</kbd> saves this group`;
+      const hint = !mine ? '' : engs === sel.length ? 'Engineers speed up construction and capture villages fast. Click a building site to help.'
+        : sel.some((e) => e.kind === 'building') ? 'Right-click the ground to set where new units gather.'
+        : `Click the ground to move — they fight anything on the way · <kbd>Ctrl</kbd>+<kbd>1</kbd> saves this group`;
       if (hint) el.innerHTML += `<div class="sel-hint">${ic('info')}<span>${hint}</span></div>`;
+      el.insertAdjacentHTML('beforeend', actionsHtml());
       return;
     }
     const e = sel[0];
@@ -845,7 +844,7 @@ const UI = (() => {
     } else if (e.isCity) {
       if (e.owner >= 0) {
         const lv = CITY.levels[e.level];
-        chips += chip('credits', 'Income', '+' + (lv.income + (e.capital ? CITY.capitalIncome : 0)).toFixed(1) + '/s', 'c') + chip('pop', 'Supports', lv.pop + (e.capital ? CITY.capitalPop : 0)) + chip('land', 'Borders', lv.radius) + chip('star', 'Level', e.level + ' / 5');
+        chips += chip('credits', 'Income', '+' + (lv.income + (e.capital ? CITY.capitalIncome : 0)).toFixed(1) + '/s', 'c') + chip('pop', 'Supports', lv.pop + (e.capital ? CITY.capitalPop : 0)) + (g.mode === 'territory' ? chip('land', 'Borders', lv.radius) : chip('build', 'Build range', 8 + e.level)) + chip('star', 'Level', e.level + ' / 5');
       }
       if (e.capture.progress > 0) {
         const cp = g.players[e.capture.owner], need = e.owner < 0 ? 8 : 12;
@@ -860,7 +859,7 @@ const UI = (() => {
     }
     if (!side && mine) {
       const tips = {
-        city: `Train <b>Engineers</b> (<kbd>Q</kbd>) to build and capture. <b>Grow</b> the city (<kbd>W</kbd>) for more income, land and defenses.`,
+        city: `Press <b>Grow</b> (<kbd>U</kbd>) for more income, population and defenses. Train units from the build bar — they come out of your buildings automatically.`,
         barracks: 'Train infantry here. Right-click the ground to set where new units gather.',
         factory: 'Build vehicles here. Tanks need Armored Warfare research.',
         hangar: 'Build aircraft here. They fly over water and mountains.',
@@ -884,11 +883,18 @@ const UI = (() => {
         <div class="hp-row"><span class="hpbar big"><i style="width:${k * 100}%;background:${k > 0.6 ? 'var(--good)' : k > 0.25 ? 'var(--warn)' : 'var(--bad)'}"></i></span><span class="hptext">${Math.ceil(e.hp)} / ${Math.ceil(e.maxHp)}</span></div>
         <div class="chips">${chips}</div>
       </div>
-      <div class="sel-side">${side}</div></div>`;
+      <div class="sel-side">${side}</div></div>` + actionsHtml();
+  }
+
+  function actionsHtml() {
+    if (!selActions.length) return '';
+    return '<div class="sel-actions">' + selActions.map((a, i) => `<button class="sact ${a.primary ? 'primary' : ''}" data-act="${i}" ${a.disabled ? 'disabled' : ''} data-tip="${esc(a.title || '')}">${ic(a.icon)}<span>${a.label}</span>${a.cost ? `<em>${ic('credits')}${a.cost.c}${a.cost.x ? ' · ' + a.cost.x : ''}</em>` : ''}${a.key ? `<kbd>${a.key}</kbd>` : ''}</button>`).join('') + '</div>';
   }
 
   function onSelectionClick(ev) {
     const g = App.game, inp = App.input;
+    const sa = ev.target.closest('.sact');
+    if (sa) { const a = selActions[+sa.dataset.act]; if (a && !sa.disabled) { a.action(); selSig = null; hideTip(); } return; }
     const q = ev.target.closest('.qitem');
     if (q) { const e = inp.selected()[0]; if (e) g.cmdCancel(g.humanId, e.id, +q.dataset.q); selSig = ''; hideTip(); return; }
     const grp = ev.target.closest('.grp');
@@ -953,6 +959,7 @@ const UI = (() => {
       ${row('s-ui', 'Interface sounds', settings.ui, 0, 1, 0.05)}
       <h3 class="sect">Controls & display</h3>
       ${row('s-scroll', 'Scroll speed', settings.scrollSpeed, 0.4, 2.5, 0.1)}
+      ${tog('s-left', 'Left-click gives orders', settings.leftCommand !== false, 'With units selected, left-click the ground or an enemy to command them (Mini Empires style). Right-click always works.')}
       ${tog('s-edge', 'Edge scrolling', settings.edgeScroll, 'Move the camera when the mouse touches the screen edge')}
       ${tog('s-shadows', 'Shadows', settings.shadows !== false, 'Turn off for better performance')}
       ${tog('s-bars', 'Always show health bars', settings.alwaysBars, 'Otherwise only damaged or selected units show them')}
@@ -961,6 +968,7 @@ const UI = (() => {
     const bind = (id, key) => { const el = $('#' + id); el.oninput = () => { settings[key] = +el.value; $('#' + id + '-v').textContent = Math.round(el.value * 100) + '%'; saveSettings(); }; };
     bind('s-master', 'master'); bind('s-sfx', 'sfx'); bind('s-ui', 'ui'); bind('s-scroll', 'scrollSpeed');
     $('#s-edge').onchange = (e) => { settings.edgeScroll = e.target.checked; saveSettings(); };
+    $('#s-left').onchange = (e) => { settings.leftCommand = e.target.checked; saveSettings(); };
     $('#s-bars').onchange = (e) => { settings.alwaysBars = e.target.checked; saveSettings(); };
     $('#s-shadows').onchange = (e) => { settings.shadows = e.target.checked; saveSettings(); };
     $('#s-guide').onchange = (e) => { settings.showGuide = e.target.checked; saveSettings(); guideSig = ''; };
@@ -973,33 +981,36 @@ const UI = (() => {
       <p class="help-intro"><b>GSCD — Glory, Supremacy, Conquest, Domination.</b> Grow your nation by capturing villages, growing cities, researching technology and outplaying rivals with diplomacy and force.</p>
       <div class="help-grid">
         ${card('credits', 'Earn resources', '<b class="c">Credits</b> come from your cities and from every peace treaty or alliance. <b class="x">Xenite</b> comes from Extractors built on purple crystals inside your borders.')}
-        ${card('city', 'Grow your cities', 'Cities claim land, pay income and support your army. Select one and press <kbd>W</kbd> to grow it — up to level 5.')}
-        ${card('flag', 'Capture villages', 'Right-click a grey village with soldiers or Engineers and wait next to it. Enemy cities must be bombarded below 25% HP first.')}
-        ${card('build', 'Build a base', 'Select an Engineer to build. You can only build inside your borders. Barracks train infantry, Factories make vehicles.')}
+        ${card('city', 'Grow your cities', 'Cities pay income and support your army. Click one and press <b>Grow</b> (<kbd>U</kbd>) — up to level 5. You can build anywhere near your cities and buildings.')}
+        ${card('flag', 'Capture villages', 'Drag a box around your soldiers, then click a grey village. They capture it by standing next to it. Enemy cities must be bombarded below 25% HP first.')}
+        ${card('build', 'Build & train', 'Use the build bar at the bottom right. Click a building, then click where it goes — it builds itself (Engineers speed it up). Click a unit to train it at your nearest building.')}
         ${card('diplomacy', 'Make friends — or enemies', 'Everyone starts Neutral. Offer Peace for trade income, form Alliances to win together, or declare War. Breaking a treaty angers everyone.')}
- ${card('build', 'Walls & defenses', 'Engineers have three build pages. Drag to build <b>Walls</b>; <b>Gates</b> let only you and allies through. Turrets, Missile Defense and hidden Mines guard your borders. Buildings below half health burn until repaired.')}
-        ${card('diplomacy', 'Ships & transports', 'Build a <b>Harbor</b> on the coast for boats. Builder Boats claim offshore oil. Right-click a Transporter, Helicopter or Barge with units to board; press <kbd>G</kbd> to unload.')}
+ ${card('build', 'Walls & defenses', 'In the Defense tab, drag to build <b>Walls</b>; <b>Gates</b> let only you and allies through. Turrets, Missile Defense and hidden Mines guard your borders. Buildings below half health burn until repaired.')}
+        ${card('diplomacy', 'Ships & transports', 'Build a <b>Harbor</b> on the coast for boats. Builder Boats claim offshore oil. Select units and click a Transporter, Helicopter or Barge to board; press <kbd>G</kbd> to unload.')}
         ${card('research', 'Research', 'Build a Research Lab and press <kbd>F2</kbd> to unlock tanks, aircraft, plasma weapons, Titan Walkers and Orbital Strikes.')}
       </div>
       <div class="help-cols"><div>
       <h3>Mouse</h3>
       <table>
         <tr><td><kbd>Left-click</kbd> / drag</td><td>Select / box-select</td></tr>
-        <tr><td><kbd>Right-click</kbd></td><td>Move, attack, capture, repair, set rally point</td></tr>
+        <tr><td><kbd>Left-click</kbd> (units selected)</td><td>Move / attack / capture / board</td></tr>
+        <tr><td><kbd>Right-click</kbd></td><td>Same as above, or set a building's rally point</td></tr>
         <tr><td><kbd>Double-click</kbd></td><td>Select all of that type on screen</td></tr>
         <tr><td><kbd>Wheel</kbd></td><td>Zoom</td></tr>
         <tr><td><kbd>Middle-drag</kbd></td><td>Pan · with <kbd>Shift</kbd>: rotate</td></tr>
       </table></div><div>
       <h3>Keyboard</h3>
       <table>
-        <tr><td><kbd>Q W E R T</kbd> <kbd>A S D F G</kbd> <kbd>Z X C V B</kbd></td><td>Command buttons (shown on each button)</td></tr>
+        <tr><td><kbd>Z X C V B N</kbd></td><td>Build bar tabs</td></tr>
+        <tr><td><kbd>Q W E R</kbd> <kbd>A S D F</kbd></td><td>Build / train the item in that slot</td></tr>
+        <tr><td><kbd>U</kbd> · <kbd>G</kbd> · <kbd>Del</kbd></td><td>Grow city · Unload · Demolish</td></tr>
         <tr><td><kbd>Ctrl</kbd>+<kbd>1–9</kbd> / <kbd>1–9</kbd></td><td>Save / recall a group</td></tr>
         <tr><td><kbd>Tab</kbd> · <kbd>H</kbd> · <kbd>Space</kbd></td><td>Army · Capital · Last alert</td></tr>
         <tr><td><kbd>Arrows</kbd> · <kbd>[ ]</kbd> · <kbd>Backspace</kbd></td><td>Scroll · Rotate · Reset camera</td></tr>
         <tr><td><kbd>F2</kbd> · <kbd>F3</kbd> · <kbd>P</kbd> · <kbd>Esc</kbd></td><td>Research · Diplomacy · Pause · Menu</td></tr>
       </table></div></div>
       <h3>Game modes</h3>
-      <p><b>Conquest</b>: capture every rival city. <b>Domination</b>: destroy every rival capital (their Core). <b>Territory</b>: your coalition holds the target share of land for 60 seconds. <b>Fog of War</b>: conquest where you only see what your forces see — build a Radar Array.</p>
+      <p>Borders only exist in <b>Territory</b> mode, where the land is split into hexagons. <b>Conquest</b>: capture every rival city. <b>Domination</b>: destroy every rival capital (their Core). <b>Territory</b>: your coalition holds the target share of land for 60 seconds. <b>Fog of War</b>: conquest where you only see what your forces see — build a Radar Array.</p>
       </div>`, null, inGame);
     $('#h-close').onclick = closeModal;
   }

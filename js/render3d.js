@@ -3,6 +3,19 @@
 // shader-based fog of war & territory tint, 2D overlay for labels/health bars, and the minimap.
 // World mapping: game pixels (x, y) -> three (x / TILE, height, y / TILE).
 
+const HEX_GLSL = `
+uniform sampler2D uHexTex; uniform vec2 uHexDims; uniform float uHexSize; uniform float uTerrOn; uniform sampler2D uZoneTex; uniform float uZoneOn;
+vec2 hexCell(vec2 p) {
+  float q = (0.5773503 * p.x - p.y / 3.0) / uHexSize, r = (0.6666667 * p.y) / uHexSize, s = -q - r;
+  float rq = floor(q + 0.5), rr = floor(r + 0.5), rs = floor(s + 0.5);
+  float dq = abs(rq - q), dr = abs(rr - r), ds = abs(rs - s);
+  if (dq > dr && dq > ds) rq = -rr - rs; else if (dr > ds) rr = -rq - rs;
+  return vec2(rq + (rr - mod(rr, 2.0)) / 2.0, rr);
+}
+vec2 hexCenter(vec2 c) { float q = c.x - (c.y - mod(c.y, 2.0)) / 2.0; return vec2(uHexSize * 1.7320508 * (q + c.y / 2.0), uHexSize * 1.5 * c.y); }
+vec4 hexOwner(vec2 c) { return texture2D(uHexTex, (c + 0.5) / uHexDims); }
+`;
+
 const TERRAIN_H = [-0.9, -0.35, 0.02, 0.08, 0.1, 0.45, 1.7, 0.05, 0.06];
 
 class Renderer {
@@ -22,6 +35,8 @@ class Renderer {
     this.U = {
       uFogTex: { value: null }, uFogOn: { value: 0 }, uMapSize: { value: new THREE.Vector2(1, 1) },
       uTerrTex: { value: null }, uTime: { value: 0 },
+      uHexTex: { value: null }, uHexDims: { value: new THREE.Vector2(1, 1) }, uHexSize: { value: 2.2 }, uTerrOn: { value: 0 },
+      uZoneTex: { value: null }, uZoneOn: { value: 0 },
     };
     this.makeLights();
     this.makeMaterials();
@@ -59,10 +74,20 @@ class Renderer {
           gw = instanceMatrix * gw;
         #endif
         vGW = (modelMatrix * gw).xyz;`);
-      sh.fragmentShader = 'varying vec3 vGW;\nuniform sampler2D uFogTex;\nuniform sampler2D uTerrTex;\nuniform float uFogOn;\nuniform vec2 uMapSize;\n' +
+      sh.fragmentShader = 'varying vec3 vGW;\nuniform sampler2D uFogTex;\nuniform sampler2D uTerrTex;\nuniform float uFogOn;\nuniform vec2 uMapSize;\n' + (terrain ? HEX_GLSL : '') +
         sh.fragmentShader.replace('#include <dithering_fragment>', `#include <dithering_fragment>
         vec2 guv = vGW.xz / uMapSize;
-        ${terrain ? 'vec4 tt = texture2D(uTerrTex, guv); gl_FragColor.rgb = mix(gl_FragColor.rgb, tt.rgb, tt.a * 0.2);' : ''}
+        ${terrain ? `if (uTerrOn > 0.5) {
+          vec2 hp = vGW.xz; vec2 hc = hexCell(hp); vec4 ho = hexOwner(hc);
+          vec2 hd = hp - hexCenter(hc); float hl = max(length(hd), 0.001);
+          vec2 hc2 = hexCell(hp + hd / hl * 0.24); vec4 ho2 = hexOwner(hc2);
+          bool crossing = hc2.x != hc.x || hc2.y != hc.y;
+          bool edge = crossing && (abs(ho2.a - ho.a) > 0.01 || distance(ho2.rgb, ho.rgb) > 0.01);
+          if (ho.a > 0.0) gl_FragColor.rgb = mix(gl_FragColor.rgb, ho.rgb, 0.24);
+          if (edge && ho.a > 0.0) gl_FragColor.rgb = mix(gl_FragColor.rgb, ho.rgb * 1.15 + 0.06, 0.85);
+          else if (crossing) gl_FragColor.rgb *= 0.86;
+        }
+        if (uZoneOn > 0.5) { float zv = texture2D(uZoneTex, guv).r; gl_FragColor.rgb = mix(gl_FragColor.rgb * 0.55, gl_FragColor.rgb * 1.05 + vec3(0.02, 0.07, 0.03), zv); }` : ''}
         if (uFogOn > 0.5) { float fv = texture2D(uFogTex, guv).r; gl_FragColor.rgb *= fv; }`);
     };
     mat.customProgramCacheKey = () => (terrain ? 'gscd-terrain' : 'gscd-fog');
@@ -230,6 +255,13 @@ class Renderer {
     this.buildProps();
     this.buildDeposits();
     // territory & fog textures
+    this.hexVer = -1; this.zoneVer = -1;
+    this.zoneData = new Uint8Array(W * H * 4);
+    this.zoneTex = new THREE.DataTexture(this.zoneData, W, H, THREE.RGBAFormat);
+    this.zoneTex.magFilter = THREE.LinearFilter; this.zoneTex.minFilter = THREE.LinearFilter; this.zoneTex.needsUpdate = true;
+    this.U.uZoneTex.value = this.zoneTex;
+    this.U.uTerrOn.value = g.mode === 'territory' ? 1 : 0;
+    this.U.uHexSize.value = HEX.size;
     this.terrData = new Uint8Array(W * H * 4);
     this.terrTex = new THREE.DataTexture(this.terrData, W, H, THREE.RGBAFormat);
     this.terrTex.magFilter = THREE.NearestFilter; this.terrTex.minFilter = THREE.NearestFilter; this.terrTex.needsUpdate = true;
@@ -394,41 +426,49 @@ class Renderer {
     const g = this.game;
     if (this.terrVer === g.terrVersion) return;
     this.terrVer = g.terrVersion;
-    const W = g.W, H = g.H, d = this.terrData;
+    const W = g.W, H = g.H;
+    const tctx = this.terrCanvas.getContext('2d');
+    tctx.clearRect(0, 0, W, H);
+    if (g.mode !== 'territory' || !g.hexCells) return; // borders only exist in Territory mode
     const cols = g.players.map((p) => Color.parse(p.color));
-    const tctx = this.terrCanvas.getContext('2d'), img = tctx.createImageData(W, H);
+    // hexagon owner texture for the terrain shader
+    if (!this.hexTex || this.hexTex.image.width !== g.hexCols) {
+      this.hexData = new Uint8Array(g.hexCols * g.hexRows * 4);
+      this.hexTex = new THREE.DataTexture(this.hexData, g.hexCols, g.hexRows, THREE.RGBAFormat);
+      this.hexTex.magFilter = THREE.NearestFilter; this.hexTex.minFilter = THREE.NearestFilter;
+      this.U.uHexTex.value = this.hexTex;
+      this.U.uHexDims.value.set(g.hexCols, g.hexRows);
+    }
+    const hd = this.hexData;
+    for (let i = 0; i < g.hexCells.length; i++) {
+      const o = g.hexCells[i];
+      if (o < 0) { hd[i * 4] = hd[i * 4 + 1] = hd[i * 4 + 2] = hd[i * 4 + 3] = 0; continue; }
+      const c = cols[o];
+      hd[i * 4] = c[0]; hd[i * 4 + 1] = c[1]; hd[i * 4 + 2] = c[2]; hd[i * 4 + 3] = 255;
+    }
+    this.hexTex.needsUpdate = true;
+    // minimap tint
+    const img = tctx.createImageData(W, H);
     for (let i = 0; i < W * H; i++) {
       const o = g.terrOwner[i];
-      if (o < 0) { d[i * 4 + 3] = 0; img.data[i * 4 + 3] = 0; continue; }
+      if (o < 0) continue;
       const c = cols[o];
-      d[i * 4] = c[0]; d[i * 4 + 1] = c[1]; d[i * 4 + 2] = c[2]; d[i * 4 + 3] = 255;
       img.data[i * 4] = c[0]; img.data[i * 4 + 1] = c[1]; img.data[i * 4 + 2] = c[2]; img.data[i * 4 + 3] = 120;
     }
     tctx.putImageData(img, 0, 0);
-    this.terrTex.needsUpdate = true;
-    // border ribbons
-    if (this.borderMesh) { this.world.remove(this.borderMesh); this.borderMesh.geometry.dispose(); }
-    const s = g.borderSegs, nseg = s.length / 4;
-    const pos = new Float32Array(nseg * 18), col = new Float32Array(nseg * 18);
-    const w = 0.09, lift = 0.05;
-    let o = 0;
-    const put = (x, z, c) => { pos[o] = x; pos[o + 1] = Math.max(-0.1, this.groundAt(x, z)) + lift; pos[o + 2] = z; col[o] = c[0] / 255; col[o + 1] = c[1] / 255; col[o + 2] = c[2] / 255; o += 3; };
-    for (let k = 0; k < s.length; k += 4) {
-      const c = cols[s[k]], x = s[k + 1], z = s[k + 2], dir = s[k + 3];
-      let a, b, nx = 0, nz = 0;
-      if (dir === 0) { a = [x + 1, z]; b = [x + 1, z + 1]; nx = -w; }
-      else if (dir === 1) { a = [x, z]; b = [x, z + 1]; nx = w; }
-      else if (dir === 2) { a = [x, z + 1]; b = [x + 1, z + 1]; nz = -w; }
-      else { a = [x, z]; b = [x + 1, z]; nz = w; }
-      put(a[0], a[1], c); put(b[0], b[1], c); put(b[0] + nx, b[1] + nz, c);
-      put(a[0], a[1], c); put(b[0] + nx, b[1] + nz, c); put(a[0] + nx, a[1] + nz, c);
-    }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    this.borderMesh = new THREE.Mesh(geo, this.matBorder);
-    this.borderMesh.renderOrder = 2;
-    this.world.add(this.borderMesh);
+  }
+
+  updateZone(ui) {
+    const g = this.game;
+    const on = !!ui.placement && g.humanId >= 0;
+    this.U.uZoneOn.value = on ? 1 : 0;
+    if (!on) return;
+    const z = g.zoneOf(g.humanId);
+    if (this.zoneVer === g.zoneVersion) return;
+    this.zoneVer = g.zoneVersion;
+    const d = this.zoneData;
+    for (let i = 0; i < z.length; i++) d[i * 4] = z[i] ? 255 : 0;
+    this.zoneTex.needsUpdate = true;
   }
 
   isFriendly(owner) {
@@ -931,6 +971,7 @@ class Renderer {
     const t = g.time;
     this.U.uTime.value = t;
     this.updateTerritory();
+    this.updateZone(ui);
     this.updateFog();
     this.updateFx(dt, t);
     this.updateCamera();

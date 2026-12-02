@@ -246,18 +246,37 @@ input[type=range] { accent-color: var(--accent); }
 .dock-title { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 1.4px; color: var(--accent); margin: 0 2px 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #minimap-wrap { flex: none; width: 206px; height: 206px; padding: 2px; align-self: flex-end; background: var(--glass); border: 1px solid var(--line-2); border-radius: 12px; box-shadow: var(--shadow); }
 #minimap { width: 200px; height: 200px; display: block; border-radius: 10px; cursor: crosshair; }
-#selection { flex: 1; min-width: 0; align-self: flex-end; height: 164px; background: var(--glass); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; overflow: hidden; box-shadow: var(--shadow); }
+#selection { flex: 1; min-width: 0; align-self: flex-end; height: 206px; background: var(--glass); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; overflow: hidden; box-shadow: var(--shadow); }
 #card-wrap { flex: none; align-self: flex-end; background: var(--glass); border: 1px solid var(--line); border-radius: 12px; padding: 8px 9px 9px; box-shadow: var(--shadow); }
-#card { display: grid; grid-template-columns: repeat(5, 74px); grid-auto-rows: 58px; gap: 5px; }
+#card { display: grid; grid-template-columns: repeat(4, 86px); grid-auto-rows: 70px; gap: 5px; }
+#build-tabs { display: grid; grid-template-columns: repeat(6, 1fr); gap: 3px; margin-bottom: 7px; }
+.btab { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 4px 2px 3px; border-radius: 7px; border: 1px solid var(--line); background: rgba(255,255,255,.03);
+  color: var(--text-2); font-family: inherit; font-size: 11px; font-weight: 700; cursor: pointer; letter-spacing: .2px; }
+.btab svg.ic { width: 17px; height: 17px; vertical-align: 0; }
+.btab:hover { border-color: var(--line-2); color: var(--text); }
+.btab.on { background: var(--accent-2); border-color: var(--accent); color: #fff; }
+.cnt.own { background: #3a4a5e; }
+.sel-actions { position: absolute; right: 12px; bottom: 10px; display: flex; gap: 6px; }
+#selection { position: relative; }
+.sact { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line-2); background: linear-gradient(180deg, #1d2b3d, #142132);
+  color: var(--text); font-family: inherit; font-weight: 700; font-size: 14px; cursor: pointer; }
+.sact:hover:not(:disabled) { border-color: var(--accent); }
+.sact.primary { background: linear-gradient(180deg, #27a3ee, #1468b4); border-color: #6fd6ff; color: #fff; }
+.sact:disabled { opacity: .45; cursor: not-allowed; }
+.sact em { font-style: normal; font-size: 12px; color: var(--credits); display: inline-flex; align-items: center; gap: 3px; }
+.sact.primary em { color: #fff3c4; }
+.sact em svg.ic { width: 13px; height: 13px; }
+.sact kbd { font-size: 10px; line-height: 14px; }
+.tips svg.rot { transform: rotate(-90deg); }
 .cbtn { position: relative; border: 1px solid var(--line-2); border-radius: 8px; background: linear-gradient(180deg, #1b2a3d, #121d2b); cursor: pointer; padding: 0; overflow: hidden;
   color: var(--text); display: flex; flex-direction: column; align-items: center; justify-content: flex-start; transition: border-color .1s, background .1s, transform .06s; }
 .cbtn:hover { border-color: var(--accent); background: linear-gradient(180deg, #24395a, #172842); }
 .cbtn.pressed, .cbtn:active { transform: scale(.94); }
-.cbtn img { width: 30px; height: 30px; display: block; margin-top: 5px; pointer-events: none; }
+.cbtn img { width: 38px; height: 38px; display: block; margin-top: 4px; pointer-events: none; }
 .cbtn svg.cic { width: 24px; height: 24px; margin: 8px 0 3px; color: #cfe6ff; stroke-width: 2.2; }
 .cbtn kbd { position: absolute; top: 2px; left: 2px; min-width: 15px; padding: 0 3px; font-size: 10px; line-height: 13px; border-bottom-width: 1px; background: rgba(10,18,28,.85); color: var(--accent); border-color: rgba(60,195,255,.35); }
 .cbtn .cnt { position: absolute; top: 2px; right: 3px; min-width: 17px; height: 17px; border-radius: 9px; background: var(--accent-2); color: #fff; font-size: 11px; font-weight: 700; line-height: 17px; text-align: center; }
-.cbtn .clabel { font-size: 11.5px; font-weight: 600; line-height: 1.1; color: #dfe9f4; white-space: nowrap; max-width: 70px; overflow: hidden; text-overflow: ellipsis; }
+.cbtn .clabel { font-size: 12px; font-weight: 600; line-height: 1.1; color: #dfe9f4; white-space: nowrap; max-width: 82px; overflow: hidden; text-overflow: ellipsis; }
 .cbtn .ccost { font-size: 10.5px; font-weight: 700; color: var(--credits); line-height: 1.15; }
 .cbtn .ccost i { font-style: normal; color: var(--xenite); }
 .cbtn.locked { opacity: .38; filter: grayscale(.8); }
@@ -294,7 +313,7 @@ input[type=range] { accent-color: var(--accent); }
 .chip em { font-style: normal; color: var(--muted); }
 .chip b { font-weight: 700; }
 .chip.c b { color: var(--credits); }
-.sel-side { width: 240px; flex: none; display: flex; flex-direction: column; gap: 8px; justify-content: center; }
+.sel-side { width: 240px; flex: none; display: flex; flex-direction: column; gap: 8px; justify-content: flex-start; padding-top: 4px; }
 .matchup { display: flex; flex-direction: column; gap: 4px; font-size: 13.5px; color: var(--text-2); }
 .matchup div { display: flex; gap: 6px; align-items: center; }
 .matchup svg.ic { width: 15px; height: 15px; vertical-align: 0; }

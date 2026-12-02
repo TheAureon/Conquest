@@ -175,7 +175,7 @@ class AIPlayer {
     for (const d of g.map.deposits) {
       if (d.kind !== kind) continue;
       const i = d.y * g.W + d.x;
-      if ((kind === 'sea' || g.terrOwner[i] === me) && !g.blocked[i]) out.push(d);
+      if ((kind === 'sea' || g.inZone(me, i)) && !g.blocked[i]) out.push(d);
     }
     return out;
   }

@@ -80,7 +80,7 @@
       <div class="res xenite" data-tip="<b>Xenite</b> — needed for advanced units and research. Build Extractors on purple crystals inside your borders."><span class="ri" data-icon="xenite"></span><div class="rtext"><div class="rval"><b id="r-xenite">0</b><em id="r-xinc">+0/s</em></div><div class="rlab">Xenite</div></div></div>
       <div class="res pop" id="res-pop" data-tip="<b>Population</b> — units in use / maximum. Grow cities or build Supply Depots to raise the limit."><span class="ri" data-icon="pop"></span><div class="rtext"><div class="rval"><b id="r-pop">0/0</b></div><div class="rlab">Population</div></div></div>
       <div class="res cities" data-tip="<b>Cities</b> you control. Capture grey villages to gain more."><span class="ri" data-icon="city"></span><div class="rtext"><div class="rval"><b id="r-cities">0</b></div><div class="rlab">Cities</div></div></div>
-      <div class="res land" data-tip="<b>Land</b> — your share of all the land on the map."><span class="ri" data-icon="land"></span><div class="rtext"><div class="rval"><b id="r-terr">0%</b></div><div class="rlab">Land</div></div></div>
+      <div class="res land" id="res-land" data-tip="<b>Land</b> — your share of all the land on the map."><span class="ri" data-icon="land"></span><div class="rtext"><div class="rval"><b id="r-terr">0%</b></div><div class="rlab">Land</div></div></div>
     </div>
     <div class="spacer"></div>
     <button id="orbital-btn" class="tbtn danger hidden" data-act="orbital" data-tip="Call down an Orbital Strike (O)"><span data-icon="orbital"></span><span id="orb-label">Orbital</span></button>
@@ -104,7 +104,7 @@
   <div id="dock">
     <div id="minimap-wrap"><canvas id="minimap" width="200" height="200"></canvas></div>
     <div id="selection"></div>
-    <div id="card-wrap"><div class="dock-title" id="card-title">Commands</div><div id="card"></div></div>
+    <div id="card-wrap"><div id="build-tabs"></div><div id="card"></div></div>
   </div>
   <div id="tooltip" class="hidden"></div>
   <div id="hovertip" class="hidden"></div>

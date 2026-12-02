@@ -52,7 +52,8 @@ class Input {
     UI.resetCard();
   }
   startPlacement(type) {
-    if (!this.ownSel().some((e) => e.kind === 'unit' && e.def.builder && e.def.builds.includes(type))) return;
+    const g = this.g;
+    if (!g || g.humanId < 0 || g.humanDefeated) return;
     this.mode = 'place'; this.placeType = type; this.lineStart = null;
     UI.resetCard();
   }
@@ -166,6 +167,20 @@ class Input {
     const g = this.g, me = g.humanId;
     const e = this.pickAt(sx, sy);
     const now = performance.now();
+    // Mini Empires-style: with your units selected, a left-click on the ground or an enemy gives an order
+    if (UI.settings.leftCommand !== false && !shift && !ctrl && me >= 0) {
+      const units = this.ownSel().filter((u) => u.kind === 'unit');
+      if (units.length) {
+        const ownTarget = e && e.owner === me;
+        const boardable = ownTarget && e.kind === 'unit' && e.def.cargo && units.some((u) => u !== e && g.canCarry(e, u));
+        const repairable = ownTarget && e.kind === 'building' && units.some((u) => u.def.builder) && (!e.built || e.hp < e.maxHp);
+        if (!ownTarget || boardable || repairable) {
+          const w = this.r.screenToWorld(sx, sy);
+          this.command(w.x, w.y, e);
+          return;
+        }
+      }
+    }
     if (!e) { if (!shift) this.setSelection([]); return; }
     const dbl = now - this.lastClick.t < 320 && this.lastClick.type === e.type && e.owner === me;
     this.lastClick = { t: now, type: e.type };
@@ -250,7 +265,7 @@ class Input {
         this.r.addMoveMark(t.x, t.y, false); Sound.play('move');
         return;
       }
-      g.cmdMove(me, ids, wx, wy, false);
+      g.cmdMove(me, ids, wx, wy, true); // units fight anything they meet on the way
       this.r.addMoveMark(wx, wy, false);
       Sound.play('move');
       return;
@@ -348,8 +363,7 @@ class Input {
     m.wx = w.x; m.wy = w.y;
     this.hover = m.inside ? this.pickAt(m.sx, m.sy) : null;
     if (this.mode === 'place' && this.placeType) {
-      if (!this.ownSel().some((e) => e.kind === 'unit' && e.def.builder && e.def.builds.includes(this.placeType))) this.setMode(null);
-      else {
+      {
         const def = BUILDINGS[this.placeType];
         const tx = def.size === 1 ? Math.floor(w.x / TILE) : Math.round(w.x / TILE - def.size / 2);
         const ty = def.size === 1 ? Math.floor(w.y / TILE) : Math.round(w.y / TILE - def.size / 2);
@@ -377,14 +391,15 @@ class Input {
 
   placeHint() {
     const def = BUILDINGS[this.placeType], pl = this.placement;
-    if (def.line) return pl && pl.tiles ? `${pl.tiles.filter((t) => t[2]).length} walls · ${pl.cost} credits — release to build` : 'Click and drag to draw a line of walls inside your borders';
-    if (def.onDeposit === 'xen') return `Place the ${def.name} on a purple crystal inside your borders`;
-    if (def.onDeposit === 'gold') return 'Place the Gold Mine on a gold deposit inside your borders';
+    const where = this.g.mode === 'territory' ? 'inside your borders' : 'in the lit-up area near your cities';
+    if (def.line) return pl && pl.tiles ? `${pl.tiles.filter((t) => t[2]).length} walls · ${pl.cost} credits — release to build` : `Click and drag to draw a line of walls ${where}`;
+    if (def.onDeposit === 'xen') return `Place the ${def.name} on a purple crystal ${where}`;
+    if (def.onDeposit === 'gold') return `Place the Gold Mine on a gold deposit ${where}`;
     if (def.onDeposit === 'sea') return 'Place the Oil Rig on an orange ring out at sea';
     if (def.mine === 'land') return 'Place the mine on open land — enemies won\'t see it';
     if (def.mine === 'sea') return 'Place the naval mine on open water';
-    if (def.coastal) return 'Place the Harbor on the coast inside your borders (Shift = several)';
-    return `Place the ${def.name} inside your borders (Shift = place several)`;
+    if (def.coastal) return `Place the Harbor on the coast ${where}`;
+    return `Place the ${def.name} ${where} (Shift = place several)`;
   }
 
   uiState() {

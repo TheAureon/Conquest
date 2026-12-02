@@ -21,7 +21,7 @@ Open `index.html` in a modern browser with WebGL. There's no build step, no inst
 |---|---|
 | **Conquest** | Capture every rival city. The last nation, or the last alliance, standing wins. |
 | **Domination** | Every capital is an armored **Core**. Destroy a rival's Core and their whole nation falls. |
-| **Territory** | Your coalition must control a share of the land (40–75%) and hold it for 60 seconds. |
+| **Territory** | The land is split into **hexagons**; each belongs to the nearest strong city. Your coalition must hold a share of the land (40–75%) for 60 seconds. This is the only mode with borders. |
 | **Fog of War** | Conquest, but you only see what your units, buildings and allies see. |
 
 ## Core concepts
@@ -29,7 +29,12 @@ Open `index.html` in a modern browser with WebGL. There's no build step, no inst
 - **Cities** generate Credits, support population and claim territory. You can grow them to level 5 for more income, a bigger radius, more HP and defensive guns.
 - **Villages** (grey) are neutral. Walk ground units next to one to capture it. Engineers capture twice as fast.
 - **Enemy cities** must first be bombarded below 25% HP. Then infantry can walk in and capture them.
-- **Territory**: you can only build inside your borders (except mines and offshore rigs).
+- **Building (Mini Empires-style)**:
+  - Pick a building from the build bar (bottom right) and click where it goes. It builds itself, and nearby Engineers make it faster.
+  - Outside Territory mode you can build anywhere near your cities and buildings; that area lights up while you place.
+  - In Territory mode you build inside your hexagon borders.
+- **Training**: click a unit in the build bar and it's trained at your least-busy building that makes it.
+- **Commanding**: select units (drag a box), then **left-click** the ground to move or an enemy to attack. Units fight anything they meet on the way. Right-click works too.
 - **Economy**:
   - **Credits** come from cities, Farms, Gold Mines (on gold deposits) and trade with your treaty partners.
   - **Xenite** comes from Extractors on purple crystals, Offshore Oil Rigs at sea, and a trickle from cities.
@@ -89,11 +94,13 @@ The procedural terrain styles are Continents, Lakes, Highlands and Islands.
 
 | Input | Action |
 |---|---|
-| Left click / drag | Select / box-select |
-| Right click | Move, attack, capture, repair, or set the rally point |
+| Drag | Box-select |
+| Left click (units selected) | Move, attack, capture or board (Mini Empires-style; can be turned off in Settings) |
+| Right click | Same, or set a building's rally point |
 | Double-click / Ctrl+click | Select all units of that type on screen |
-| `Q W E R T` / `A S D F G` / `Z X C V B` | Command card buttons |
-| `A` + click | Attack-move |
+| `Z X C V B N` | Build bar tabs (Infantry, Vehicles, Air & Sea, Economy, Military, Defense) |
+| `Q W E R` / `A S D F` | Build or train the item in that slot |
+| `U` | Grow the selected city |
 | `Ctrl+1-9`, `1-9` | Set / recall a control group (double-tap to jump the camera to it) |
 | Arrows, screen edges, middle-drag | Scroll |
 | Mouse wheel | Zoom |

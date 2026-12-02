@@ -3,6 +3,22 @@
 // Deterministic-ish and DOM-free so it can run headless (see tools/sim.js).
 
 const STEP = 1 / 30;
+
+// Pointy-top hexagon grid used for Territory mode (sizes in tiles).
+const HEX = {
+  size: 2.2,
+  axial(x, y) {
+    const S = HEX.size;
+    let q = (Math.sqrt(3) / 3 * x - y / 3) / S, r = (2 / 3 * y) / S;
+    let s = -q - r;
+    let rq = Math.round(q), rr = Math.round(r), rs = Math.round(s);
+    const dq = Math.abs(rq - q), dr = Math.abs(rr - r), ds = Math.abs(rs - s);
+    if (dq > dr && dq > ds) rq = -rr - rs; else if (dr > ds) rr = -rq - rs;
+    return [rq, rr];
+  },
+  cell(x, y) { const [q, r] = HEX.axial(x, y); return [q + (r - (r & 1)) / 2, r]; },
+  center(col, row) { const S = HEX.size, q = col - (row - (row & 1)) / 2; return [S * Math.sqrt(3) * (q + row / 2), S * 1.5 * row]; },
+};
 const CAPTURE_R = 2.3; // tiles from city center
 
 class Game {
@@ -160,6 +176,7 @@ class Game {
       turretAngle: 0, seen: false, seenOwner: owner,
     };
     if (!def.mine) this.markFootprint(b, true);
+    this.zoneDirty = true;
     this.entities.set(b.id, b);
     this.buildings.push(b);
     if (def.mine) return b;
@@ -241,7 +258,7 @@ class Game {
         p._power += 150 + b.level * 120;
       } else if (b.built) {
         if (b.def.incC || b.def.incX) {
-          const ok = !b.def.needsTerritory || this.terrOwner[b.ty * this.W + b.tx] === b.owner;
+          const ok = !b.def.needsTerritory || this.mode !== 'territory' || this.terrOwner[b.ty * this.W + b.tx] === b.owner;
           if (ok) { p._c += b.def.incC || 0; p._x += b.def.incX || 0; }
         }
         if (b.def.popCap) p._pop += b.def.popCap;
@@ -266,7 +283,9 @@ class Game {
   computeTerritory() {
     const W = this.W, H = this.H, own = this.terrOwner, inf = this.terrInf;
     own.fill(-1); inf.fill(-1e9);
-    for (const c of this.buildings) {
+    this.zoneDirty = true;
+    if (this.mode === 'territory') this.hexTerritory();
+    else for (const c of this.buildings) {
       if (!c.isCity || c.dead || c.owner < 0) continue;
       const r = CITY.levels[c.level].radius, cx = c.tx + 1, cy = c.ty + 1;
       const bonus = c.capital ? 0.5 : 0;
@@ -286,7 +305,6 @@ class Game {
     }
     const n = this.players.length;
     const counts = new Array(n).fill(0);
-    const segs = [];
     this.borders.fill(0);
     for (let y = 0; y < H; y++) {
       for (let x = 0; x < W; x++) {
@@ -294,17 +312,13 @@ class Game {
         if (o < 0) continue;
         const t = TERRAIN[this.map.tiles[i]];
         if (t.land && t.ground > 0) counts[o]++;
-        const right = x + 1 < W ? own[i + 1] : -2, left = x > 0 ? own[i - 1] : -2;
-        const down = y + 1 < H ? own[i + W] : -2, up = y > 0 ? own[i - W] : -2;
-        if (right !== o) segs.push(o, x, y, 0);
-        if (left !== o) segs.push(o, x, y, 1);
-        if (down !== o) segs.push(o, x, y, 2);
-        if (up !== o) segs.push(o, x, y, 3);
+        const right = x + 1 < W ? own[i + 1] : -2;
+        const down = y + 1 < H ? own[i + W] : -2;
         if (right >= 0 && right !== o) { this.borders[o * n + right] = 1; this.borders[right * n + o] = 1; }
         if (down >= 0 && down !== o) { this.borders[o * n + down] = 1; this.borders[down * n + o] = 1; }
       }
     }
-    this.borderSegs = segs;
+    this.borderSegs = [];
     for (const p of this.players) {
       p.terrTiles = counts[p.id];
       p.terr = counts[p.id] / Math.max(1, this.landTiles);
@@ -313,6 +327,60 @@ class Game {
     this.terrVersion++;
     this.terrDirty = false;
   }
+
+  // Territory mode: every hexagon cell belongs to the city with the strongest claim on its center.
+  hexTerritory() {
+    const W = this.W, H = this.H, own = this.terrOwner;
+    const cols = Math.ceil(W / (Math.sqrt(3) * HEX.size)) + 3, rows = Math.ceil(H / (1.5 * HEX.size)) + 3;
+    if (!this.hexCells || this.hexCols !== cols) { this.hexCols = cols; this.hexRows = rows; this.hexCells = new Int8Array(cols * rows); }
+    const cells = this.hexCells;
+    cells.fill(-1);
+    const cities = this.buildings.filter((c) => c.isCity && !c.dead && c.owner >= 0);
+    for (let row = 0; row < rows; row++) for (let col = 0; col < cols; col++) {
+      const [hx, hy] = HEX.center(col, row);
+      let best = -1, bv = -1e9;
+      for (const c of cities) {
+        const r = CITY.levels[c.level].radius + 0.6, d = Math.hypot(hx - (c.tx + 1), hy - (c.ty + 1));
+        if (d > r) continue;
+        const v = r - d + (c.capital ? 0.5 : 0);
+        if (v > bv) { bv = v; best = c.owner; }
+      }
+      cells[row * cols + col] = best;
+    }
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const [col, row] = HEX.cell(x + 0.5, y + 0.5);
+      if (col >= 0 && row >= 0 && col < cols && row < rows) own[y * W + x] = cells[row * cols + col];
+    }
+    this.hexVersion = (this.hexVersion || 0) + 1;
+  }
+
+  // Build zone: where a player may place buildings. Territory mode uses hex territory;
+  // other modes allow building anywhere near your own cities and finished buildings.
+  zoneOf(pid) {
+    if (this.zoneDirty || !this.zones) this.computeZones();
+    return this.zones[pid];
+  }
+  computeZones() {
+    const W = this.W, H = this.H, N = W * H;
+    if (!this.zones) this.zones = this.players.map(() => new Uint8Array(N));
+    for (const z of this.zones) z.fill(0);
+    if (this.mode === 'territory') {
+      for (let i = 0; i < N; i++) { const o = this.terrOwner[i]; if (o >= 0) this.zones[o][i] = 1; }
+    } else {
+      for (const b of this.buildings) {
+        if (b.dead || b.owner < 0 || b.def.mine || b.def.wall || (!b.isCity && !b.built)) continue;
+        const r = b.isCity ? 8 + b.level : 5, z = this.zones[b.owner];
+        const cx = Math.floor(b.x / TILE), cy = Math.floor(b.y / TILE), off = this.circleOffsets(r);
+        for (let k = 0; k < off.length; k += 2) {
+          const x = cx + off[k], y = cy + off[k + 1];
+          if (x >= 0 && y >= 0 && x < W && y < H) z[y * W + x] = 1;
+        }
+      }
+    }
+    this.zoneDirty = false;
+    this.zoneVersion = (this.zoneVersion || 0) + 1;
+  }
+  inZone(pid, i) { return pid >= 0 && this.zoneOf(pid)[i] === 1; }
 
   circleOffsets(r) {
     r = Math.round(r);
@@ -372,7 +440,7 @@ class Game {
         else if (!t.land || t.ground <= 0) return false;
         if (this.blocked[i]) return false;
         if (def.mine) { if (this.mineAt(x, y)) return false; continue; }
-        if (!def.onWater && this.terrOwner[i] !== pid) return false;
+        if (!def.onWater && !this.inZone(pid, i)) return false;
         const dep = this.depositAt[i];
         if (def.onDeposit) { if (dep < 0 || this.map.deposits[dep].kind !== def.onDeposit) return false; }
         else if (dep >= 0) return false;
@@ -394,13 +462,14 @@ class Game {
 
   placeReason(type) {
     const def = BUILDINGS[type];
-    if (def.onDeposit === 'xen') return 'Must be on a purple Xenite crystal inside your borders';
-    if (def.onDeposit === 'gold') return 'Must be on a gold deposit inside your borders';
+    const where = this.mode === 'territory' ? 'inside your borders' : 'near your cities or buildings';
+    if (def.onDeposit === 'xen') return `Must be on a purple Xenite crystal ${where}`;
+    if (def.onDeposit === 'gold') return `Must be on a gold deposit ${where}`;
     if (def.onDeposit === 'sea') return 'Must be on an offshore deposit (dark rings on the water)';
     if (def.mine === 'land') return 'Mines go on open land';
     if (def.mine === 'sea') return 'Naval mines go on open water';
-    if (def.coastal) return 'Harbors must be on the coast, inside your borders';
-    return 'Cannot build there — must be open land inside your borders';
+    if (def.coastal) return `Harbors must be on the coast, ${where}`;
+    return `Cannot build there — must be open land ${where}`;
   }
 
   // ------------------------------------------------------------------ commands
@@ -474,9 +543,36 @@ class Game {
     if (!this.canAfford(pid, def.cost)) return { ok: false, reason: 'Not enough resources' };
     this.pay(pid, def.cost);
     const b = this.placeBuilding(type, pid, tx, ty, false);
-    const engs = this.ownedUnits(pid, ids).filter((u) => u.def.builder && u.def.builds.includes(type));
+    let engs = this.ownedUnits(pid, ids).filter((u) => u.def.builder && u.def.builds.includes(type));
+    if (!engs.length && ids.length === 0) engs = this.nearestBuilders(pid, type, b.x, b.y, def.size > 1 ? 2 : 1);
     for (const e of engs) this.assignBuild(e, b);
     return { ok: true, b };
+  }
+
+  // idle builders closest to a spot (used when the player builds from the build bar)
+  nearestBuilders(pid, type, x, y, n) {
+    const free = this.units.filter((u) => !u.dead && u.owner === pid && u.def.builder && u.def.builds.includes(type) &&
+      (u.order.type === 'idle' || u.order.type === 'move') && Math.hypot(u.x - x, u.y - y) < 35 * TILE);
+    free.sort((a, c) => Math.hypot(a.x - x, a.y - y) - Math.hypot(c.x - x, c.y - y));
+    return free.slice(0, n);
+  }
+
+  producersOf(pid, type) {
+    const def = UNITS[type];
+    return this.buildings.filter((b) => !b.dead && b.owner === pid && b.built && (b.def.produces || []).includes(type) && !(b.isCity && b.upgrade));
+  }
+
+  // Train a unit at whichever of your buildings can make it and has the shortest queue.
+  cmdTrainAny(pid, type) {
+    const def = UNITS[type];
+    const ps = this.producersOf(pid, type);
+    if (!ps.length) {
+      const any = this.buildings.some((b) => !b.dead && b.owner === pid && (b.def.produces || []).includes(type));
+      const name = def.producer === 'city' ? 'city' : BUILDINGS[def.producer].name;
+      return { ok: false, reason: any ? `Your ${name} is still being built` : `Build a ${name} first` };
+    }
+    ps.sort((a, c) => a.queue.length - c.queue.length);
+    return this.cmdTrain(pid, ps[0].id, type);
   }
 
   // Build a line of walls (or any 1x1 building) along a list of tiles.
@@ -960,6 +1056,7 @@ class Game {
       if (e.def.armor !== 'inf') this.emit({ t: 'sound', s: big ? 'bigboom' : 'boom', x: e.x, y: e.y });
     } else {
       if (!e.def.mine) this.markFootprint(e, false);
+      this.zoneDirty = true;
       for (const q of e.queue) { p.popQueued -= UNITS[q.type].pop; }
       e.queue = [];
       if (e.research) { p.researching.delete(e.research.key); e.research = null; }
@@ -1124,6 +1221,7 @@ class Game {
 
   completeBuilding(b) {
     b.built = true; b.progress = 1;
+    this.zoneDirty = true;
     const p = this.players[b.owner];
     p.stats.built++;
     if (b.owner === this.humanId && !b.def.wall && !b.def.mine) {
@@ -1135,7 +1233,14 @@ class Game {
 
   // ------------------------------------------------------------------ buildings
   updateBuilding(b, dt) {
-    if (!b.built) return;
+    if (!b.built) {
+      // buildings slowly construct themselves; builders make it much faster
+      const bt = b.def.buildTime * 1.6;
+      b.progress += dt / bt;
+      b.hp = Math.min(b.maxHp, b.hp + b.maxHp * 0.9 * dt / bt);
+      if (b.progress >= 1) this.completeBuilding(b);
+      return;
+    }
     const owner = b.owner;
     if (b.isCity) { this.updateCity(b, dt); if (owner < 0) return; }
     else {
