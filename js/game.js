@@ -1239,7 +1239,7 @@ class Game {
     if (d > TILE * 0.9) { this.chaseTo(u, b.x, b.y, dt); return; }
     u.path = null;
     u.angle = Util.turnTo(u.angle, Math.atan2(b.y - u.y, b.x - u.x), dt * 6);
-    if (Math.random() < dt * 3) this.emit({ t: 'fx', fx: 'spark', x: b.x + (this.rng() - 0.5) * b.size * TILE, y: b.y + (this.rng() - 0.5) * b.size * TILE });
+    if (this.rng() < dt * 3) this.emit({ t: 'fx', fx: 'spark', x: b.x + (this.rng() - 0.5) * b.size * TILE, y: b.y + (this.rng() - 0.5) * b.size * TILE });
     if (!repair) {
       const bt = b.def.buildTime;
       b.progress += dt / bt;
