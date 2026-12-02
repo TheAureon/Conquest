@@ -520,7 +520,7 @@ const UI = (() => {
   function setHint(text) {
     const h = $('#hint');
     if (!text) { if (hintT <= 0) h.classList.add('hidden'); return; }
-    h.innerHTML = ic('target') + esc(text) + ' <kbd>Esc</kbd> cancels'; h.classList.remove('hidden'); hintT = 0.2;
+    h.innerHTML = ic('target') + esc(text) + ' <kbd>Z</kbd> cancels'; h.classList.remove('hidden'); hintT = 0.2;
   }
 
   function onEvent(e) {
@@ -560,7 +560,7 @@ const UI = (() => {
   function showSlotTip(slot, anchor) {
     if (!slot) return;
     const tip = $('#tooltip');
-    tip.innerHTML = `<h4>${esc(slot.title)}<kbd>${slot.key}</kbd></h4>${slot.cost || slot.pop || slot.time ? costHtml(slot.cost, slot.pop, slot.time) : ''}<div class="desc">${slot.desc || ''}</div>${slot.locked ? `<div class="req">${ic('warn')}${esc(slot.locked)}</div>` : slot.poor ? `<div class="req">${ic('warn')}Not enough resources yet</div>` : ''}`;
+    tip.innerHTML = `<h4>${esc(slot.title)}</h4>${slot.cost || slot.pop || slot.time ? costHtml(slot.cost, slot.pop, slot.time) : ''}<div class="desc">${slot.desc || ''}</div>${slot.locked ? `<div class="req">${ic('warn')}${esc(slot.locked)}</div>` : slot.poor ? `<div class="req">${ic('warn')}Not enough resources yet</div>` : ''}`;
     placeTip(tip, anchor);
   }
   function showTextTip(text, anchor) {
@@ -671,7 +671,7 @@ const UI = (() => {
   }
 
   function renderTabs() {
-    $('#build-tabs').innerHTML = TABS.map((t, i) => `<button class="btab ${i === tab ? 'on' : ''}" data-tab="${i}" data-tip="${t.label} <kbd>${TAB_KEYS[i]}</kbd>">${ic(t.icon)}<span>${t.label}</span></button>`).join('');
+    $('#build-tabs').innerHTML = TABS.map((t, i) => `<button class="btab ${i === tab ? 'on' : ''}" data-tab="${i}" data-tip="${t.label}">${ic(t.icon)}<span>${t.label}</span></button>`).join('');
   }
 
   function setTab(i) { tab = i; cardSig = ''; renderTabs(); hideTip(); }
@@ -688,7 +688,7 @@ const UI = (() => {
       if (!s) return `<button class="cbtn empty" data-i="${i}" tabindex="-1"></button>`;
       const cls = ['cbtn', s.locked ? 'locked' : '', s.poor && !s.locked ? 'poor' : '', s.active ? 'on' : ''].join(' ');
       const cost = s.cost ? `<span class="ccost">${s.cost.c}${s.cost.x ? `<i>·${s.cost.x}</i>` : ''}</span>` : '';
-      return `<button class="${cls}" data-i="${i}"><kbd>${s.key}</kbd>${s.count ? `<span class="cnt ${s.owned ? 'own' : ''}">${s.count}</span>` : ''}<img src="${s.icon}" alt=""><span class="clabel">${esc(s.label)}</span>${cost}</button>`;
+      return `<button class="${cls}" data-i="${i}">${s.count ? `<span class="cnt ${s.owned ? 'own' : ''}">${s.count}</span>` : ''}<img src="${s.icon}" alt=""><span class="clabel">${esc(s.label)}</span>${cost}</button>`;
     }).join('');
     if (tabChanged) hideTip();
     else if (tipSlot >= 0) { const b = $(`#card .cbtn[data-i="${tipSlot}"]`); if (b && cardSlots[tipSlot]) showSlotTip(cardSlots[tipSlot], b); else hideTip(); }
@@ -699,22 +699,12 @@ const UI = (() => {
     if (s && s.action) s.action();
   }
 
-  // keyboard: Q W E R / A S D F = items of the open tab, Z X C V B N = tabs, G = unload, U = grow city
+  // keyboard: only a few action keys (U = grow city, G = unload). The build bar is mouse-only.
   function cardKey(key) {
     const k = key.toUpperCase();
-    const ti = TAB_KEYS.indexOf(k);
-    if (ti >= 0) { setTab(ti); return true; }
     const act = selActions.find((a) => a.key === k);
-    if (act) { act.action(); selSig = null; return true; }
-    const i = ITEM_KEYS.indexOf(k);
-    if (i < 0) return false;
-    cardSlots = buildCard();
-    if (!cardSlots[i]) return false;
-    const b = $(`#card .cbtn[data-i="${i}"]`);
-    if (b) { b.classList.add('pressed'); setTimeout(() => b.classList.remove('pressed'), 120); }
-    runSlot(i);
-    cardSig = '';
-    return true;
+    if (act) { if (!act.disabled) act.action(); selSig = null; return true; }
+    return false;
   }
 
   // ---------------------------------------------------------------- selection actions (Stop, Grow, Unload…)
@@ -796,7 +786,7 @@ const UI = (() => {
     if (!sel.length) {
       el.innerHTML = g.humanId >= 0 && !g.humanDefeated ? `<div class="sel-empty"><div class="sel-empty-title">Nothing selected</div>
         <div class="tips"><span><kbd>Drag</kbd> a box around your units to select them</span><span><kbd>Click</kbd> the ground to move, an enemy to attack</span>
-        <span>Build &amp; train from the bar on the right ${ic('chevron', 'rot')}</span><span><kbd>Tab</kbd> selects your whole army</span><span><kbd>H</kbd> jumps home · <kbd>Esc</kbd> deselects</span><span><kbd>Wheel</kbd> zoom · <kbd>[ ]</kbd> rotate · <kbd>F1</kbd> help</span></div></div>`
+        <span>Build &amp; train from the bar on the right ${ic('chevron', 'rot')}</span><span><kbd>Tab</kbd> selects your whole army</span><span><kbd>Z</kbd> deselects · <kbd>H</kbd> jumps home</span><span><kbd>WASD</kbd> move camera · <kbd>Q</kbd><kbd>E</kbd> rotate · <kbd>F1</kbd> help</span></div></div>`
         : '<div class="sel-empty"><div class="sel-empty-title">Spectating</div><div class="tips"><span>Watch the war unfold with full vision.</span></div></div>';
       return;
     }
@@ -1001,12 +991,13 @@ const UI = (() => {
       </table></div><div>
       <h3>Keyboard</h3>
       <table>
-        <tr><td><kbd>Z X C V B N</kbd></td><td>Build bar tabs</td></tr>
-        <tr><td><kbd>Q W E R</kbd> <kbd>A S D F</kbd></td><td>Build / train the item in that slot</td></tr>
+        <tr><td><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / arrows</td><td>Move the camera</td></tr>
+        <tr><td><kbd>Q</kbd> <kbd>E</kbd></td><td>Rotate the camera</td></tr>
+        <tr><td><kbd>Z</kbd></td><td>Cancel / deselect</td></tr>
         <tr><td><kbd>U</kbd> · <kbd>G</kbd> · <kbd>Del</kbd></td><td>Grow city · Unload · Demolish</td></tr>
         <tr><td><kbd>Ctrl</kbd>+<kbd>1–9</kbd> / <kbd>1–9</kbd></td><td>Save / recall a group</td></tr>
         <tr><td><kbd>Tab</kbd> · <kbd>H</kbd> · <kbd>Space</kbd></td><td>Army · Capital · Last alert</td></tr>
-        <tr><td><kbd>Arrows</kbd> · <kbd>[ ]</kbd> · <kbd>Backspace</kbd></td><td>Scroll · Rotate · Reset camera</td></tr>
+        <tr><td><kbd>[ ]</kbd> · <kbd>Backspace</kbd></td><td>Rotate in steps · Reset camera</td></tr>
         <tr><td><kbd>F2</kbd> · <kbd>F3</kbd> · <kbd>P</kbd> · <kbd>Esc</kbd></td><td>Research · Diplomacy · Pause · Menu</td></tr>
       </table></div></div>
       <h3>Game modes</h3>

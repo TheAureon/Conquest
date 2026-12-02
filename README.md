@@ -98,8 +98,9 @@ The procedural terrain styles are Continents, Lakes, Highlands and Islands.
 | Left click (units selected) | Move, attack, capture or board (Mini Empires-style; can be turned off in Settings) |
 | Right click | Same, or set a building's rally point |
 | Double-click / Ctrl+click | Select all units of that type on screen |
-| `Z X C V B N` | Build bar tabs (Infantry, Vehicles, Air & Sea, Economy, Military, Defense) |
-| `Q W E R` / `A S D F` | Build or train the item in that slot |
+| `W A S D` / arrows | Move the camera |
+| `Q` / `E` | Rotate the camera |
+| `Z` | Cancel placement / deselect |
 | `U` | Grow the selected city |
 | `Ctrl+1-9`, `1-9` | Set / recall a control group (double-tap to jump the camera to it) |
 | Arrows, screen edges, middle-drag | Scroll |

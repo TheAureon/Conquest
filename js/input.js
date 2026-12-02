@@ -81,7 +81,7 @@ class Input {
     document.addEventListener('mouseleave', () => { this.m.inside = false; });
     window.addEventListener('blur', () => { this.keys.clear(); this.m.inside = false; });
     window.addEventListener('keydown', (e) => this.onKey(e));
-    window.addEventListener('keyup', (e) => this.keys.delete(e.key));
+    window.addEventListener('keyup', (e) => { this.keys.delete(e.key); this.keys.delete(e.key.toLowerCase()); this.keys.delete(e.key.toUpperCase()); });
     // minimap
     let miniDrag = false;
     const miniPos = (e) => { const rc = this.mini.getBoundingClientRect(); return this.r.miniToWorld((e.clientX - rc.left) * (this.mini.width / rc.width), (e.clientY - rc.top) * (this.mini.height / rc.height)); };
@@ -285,6 +285,12 @@ class Input {
     if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT')) return;
     if (!this.active()) return;
     if (['F1', 'F2', 'F3', 'F10', 'Tab'].includes(k)) e.preventDefault();
+    if ((k === 'z' || k === 'Z') && !e.ctrlKey && !e.metaKey && !UI.isModalOpen()) {
+      // Z: cancel what you're doing, or deselect
+      if (this.mode) { this.setMode(null); return; }
+      if (this.sel.size) { this.setSelection([]); Sound.play('click'); }
+      return;
+    }
     if (k === 'Escape') {
       if (this.mode) { this.setMode(null); return; }
       if (UI.isModalOpen()) { if (UI.getModalKind() !== 'end') UI.closeModal(); return; }
@@ -347,10 +353,15 @@ class Input {
     if (!g) return;
     const sp = 900 * UI.settings.scrollSpeed * dt / r.zoom;
     let dx = 0, dy = 0;
-    if (this.keys.has('ArrowLeft')) dx -= sp;
-    if (this.keys.has('ArrowRight')) dx += sp;
-    if (this.keys.has('ArrowUp')) dy -= sp;
-    if (this.keys.has('ArrowDown')) dy += sp;
+    const K = (a, b) => this.keys.has(a) || this.keys.has(b) || this.keys.has(b.toUpperCase());
+    if (!UI.isModalOpen()) {
+      if (K('ArrowLeft', 'a')) dx -= sp;
+      if (K('ArrowRight', 'd')) dx += sp;
+      if (K('ArrowUp', 'w')) dy -= sp;
+      if (K('ArrowDown', 's')) dy += sp;
+      if (K('q', 'q')) r.rotate(-dt * 1.6);
+      if (K('e', 'e')) r.rotate(dt * 1.6);
+    }
     if (UI.settings.edgeScroll && m.inside && !m.down && !UI.isModalOpen() && document.hasFocus()) {
       const E = 6;
       if (m.sx <= E) dx -= sp; else if (m.sx >= r.vw - E) dx += sp;
