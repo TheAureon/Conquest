@@ -3,8 +3,10 @@
 A 3D real-time strategy game for up to 8 nations, playable in the browser. It mixes modern and sci-fi warfare,
 Polytopia-style cities, territory and diplomacy, and Mini Empires-style city capturing.
 
-The world is rendered in 3D with [Three.js](https://threejs.org) (vendored in `vendor/`, so it works offline). You get heightmap
-terrain with mountains, coastlines and forests, low-poly units and buildings, real-time shadows, particle effects,
+The whole map is made of **hexagons**: every hex has one terrain type, and every building, city, deposit and wall takes exactly one hex. Units move freely in real time across them.
+
+The world is rendered in 3D with [Three.js](https://threejs.org) (vendored in `vendor/`, so it works offline). You get hex-tile
+terrain with mountain peaks, coastlines and forests, low-poly units and buildings, real-time shadows, particle effects,
 and shader-based fog of war.
 
 ## Play

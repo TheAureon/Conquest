@@ -106,7 +106,7 @@ class Input {
     if (e.button === 1) e.preventDefault();
     if (e.button === 0 && this.mode === 'place' && this.placeType && BUILDINGS[this.placeType].line) {
       const w0 = this.r.screenToWorld(e.clientX, e.clientY);
-      this.lineStart = [Math.floor(w0.x / TILE), Math.floor(w0.y / TILE)];
+      this.lineStart = HEX.cell(w0.x / TILE, w0.y / TILE);
     }
     const w = this.r.screenToWorld(e.clientX, e.clientY);
     if (e.button === 2) {
@@ -214,7 +214,7 @@ class Input {
       const engs = own.filter((u) => u.kind === 'unit' && u.def.builder && u.def.builds.includes(this.placeType)).map((u) => u.id);
       const r = pl.tiles && pl.tiles.length > 1
         ? g.cmdBuildLine(me, engs, this.placeType, pl.tiles.filter((t) => t[2]).map((t) => [t[0], t[1]]))
-        : g.cmdBuild(me, engs, this.placeType, pl.tx, pl.ty);
+        : g.cmdBuild(me, engs, this.placeType, pl.col, pl.row);
       this.lineStart = null;
       if (!r.ok) { UI.flashHint(r.reason || 'Cannot build there'); Sound.play('error'); return; }
       Sound.play('build');
@@ -376,18 +376,11 @@ class Input {
     if (this.mode === 'place' && this.placeType) {
       {
         const def = BUILDINGS[this.placeType];
-        const tx = def.size === 1 ? Math.floor(w.x / TILE) : Math.round(w.x / TILE - def.size / 2);
-        const ty = def.size === 1 ? Math.floor(w.y / TILE) : Math.round(w.y / TILE - def.size / 2);
-        this.placement = { type: this.placeType, tx, ty, valid: g.canPlace(g.humanId, this.placeType, tx, ty) };
+        const [col, row] = HEX.cell(w.x / TILE, w.y / TILE);
+        this.placement = { type: this.placeType, col, row, valid: g.canPlace(g.humanId, this.placeType, col, row) };
         if (def.line && m.down && this.lineStart) {
-          const [sx, sy] = this.lineStart, horiz = Math.abs(tx - sx) >= Math.abs(ty - sy);
-          const n = Math.min(40, horiz ? Math.abs(tx - sx) : Math.abs(ty - sy));
-          const dir = horiz ? Math.sign(tx - sx) : Math.sign(ty - sy);
-          const tiles = [];
-          for (let k = 0; k <= n; k++) {
-            const x = horiz ? sx + dir * k : sx, y = horiz ? sy : sy + dir * k;
-            tiles.push([x, y, g.canPlace(g.humanId, this.placeType, x, y)]);
-          }
+          const [sc, sr] = this.lineStart;
+          const tiles = HEX.line(sc, sr, col, row).slice(0, 40).map(([c, r]) => [c, r, g.canPlace(g.humanId, this.placeType, c, r)]);
           this.placement.tiles = tiles;
           this.placement.cost = tiles.filter((t) => t[2]).length * def.cost.c;
         }

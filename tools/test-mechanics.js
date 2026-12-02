@@ -13,10 +13,9 @@ g.ais = [null, null];
 const cap = g.ent(g.players[0].capitalId);
 // find a clear horizontal strip near capital inside territory for a wall line
 function findStrip(len) {
-  for (let r = 3; r < 6; r++) for (const dy of [-r, r]) {
-    const ty = cap.ty + 1 + dy; const tiles = [];
-    for (let k = -Math.floor(len / 2); k < Math.ceil(len / 2); k++) tiles.push([cap.tx + 1 + k, ty]);
-    if (tiles.every(([x, y]) => g.canPlace(0, 'wall', x, y))) return tiles;
+  for (let r = 2; r < 6; r++) for (const [c0, r0] of HEX.ring(cap.col, cap.row, r)) {
+    const cells = []; for (let k = 0; k < len; k++) cells.push([c0 + k, r0]);
+    if (cells.every(([c, rw]) => g.canPlace(0, 'wall', c, rw))) return cells;
   }
 }
 const strip = findStrip(5);
@@ -29,15 +28,17 @@ const walls = g.buildings.filter(b => b.type === 'wall' && b.owner === 0);
 ok(walls.length === 5 && walls.every(w => w.built), 'all walls built by engineers (' + walls.filter(w => w.built).length + '/5)');
 // gate replaces middle: demolish middle wall, build gate
 const mid = walls[2]; g.cmdDemolish(0, mid.id); run(g, 0.1);
-const rg = g.cmdBuild(0, engs, 'gate', mid.tx, mid.ty); run(g, 20);
+const rg = g.cmdBuild(0, engs, 'gate', mid.col, mid.row); run(g, 20);
 ok(rg.ok && rg.b.built, 'gate built');
-ok(g.path.passable(mid.tx, mid.ty, 'ground', 0) && !g.path.passable(mid.tx, mid.ty, 'ground', 1), 'gate open for owner, closed for enemy');
-ok(!g.path.passable(walls[0].tx, walls[0].ty, 'ground', 0), 'wall blocks owner too');
-// enemy breach: box an enemy tank in with walls, order it out
-const bx = Math.floor(cap.x / 32) - 8, by = Math.floor(cap.y / 32) - 8;
-for (let y = by - 1; y <= by + 1; y++) for (let x = bx - 1; x <= bx + 1; x++) { const i = y * g.W + x; g.map.tiles[i] = T.GRASS; }
-const ring = [];
-for (let y = by - 2; y <= by + 2; y++) for (let x = bx - 2; x <= bx + 2; x++) { if (Math.max(Math.abs(x - bx), Math.abs(y - by)) !== 2) continue; const i = y * g.W + x; g.map.tiles[i] = T.GRASS; if (!g.blocked[i]) ring.push(g.placeBuilding('wall', 0, x, y, true)); }
+const gt = rg.b.tiles[0], gx = gt % g.W, gy = (gt / g.W) | 0;
+ok(g.path.passable(gx, gy, 'ground', 0) && !g.path.passable(gx, gy, 'ground', 1), 'gate open for owner, closed for enemy');
+const wt = walls[0].tiles[0];
+ok(!g.path.passable(wt % g.W, (wt / g.W) | 0, 'ground', 0), 'wall blocks owner too');
+// enemy breach: box an enemy tank in with a ring of wall hexes, order it out
+const bc = cap.col - 7, br = cap.row - 7;
+for (let rad = 0; rad <= 2; rad++) for (const [c, rw] of HEX.ring(bc, br, rad)) { const n = g.cellIndex(c, rw); if (n >= 0) for (const i of g.cellTiles[n]) g.map.tiles[i] = T.GRASS; }
+const ring = HEX.ring(bc, br, 1).filter(([c, rw]) => !g.hexBld[g.cellIndex(c, rw)]).map(([c, rw]) => g.placeBuilding('wall', 0, c, rw, true));
+const [bxc, byc] = HEX.center(bc, br); const bx = bxc - 0.5, by = byc - 0.5;
 const tank = g.spawnUnit('tank', 1, (bx + 0.5) * 32, (by + 0.5) * 32);
 g.cmdMove(1, [tank.id], (bx + 8.5) * 32, (by + 0.5) * 32);
 let breached = false;
@@ -45,7 +46,8 @@ for (let i = 0; i < 30 * 60; i++) { g.update(STEP); if (tank.breaching) breached
 ok(breached && ring.some(w => w.dead) && Math.hypot(tank.x - (bx + 0.5) * 32, tank.y - (by + 0.5) * 32) > 64, 'walled-in enemy tank shot its way out (walls destroyed: ' + ring.filter(w => w.dead).length + ', moved ' + Math.round(Math.hypot(tank.x - (bx + 0.5) * 32, tank.y - (by + 0.5) * 32)) + 'px, order ' + tank.order.type + ', breaching ' + tank.breaching + ', path ' + (tank.path ? tank.path.length : 'none') + ', dead ' + !!tank.dead + ', target ' + (tank.target ? tank.target.type : '-') + ')');
 if (!tank.dead) g.kill(tank, -1, null); run(g, 0.1);
 // burning
-const bar = g.placeBuilding('barracks', 0, 0, 0, true); bar.hp = bar.maxHp * 0.45; run(g, 2);
+let bspot = null; for (let r = 2; r < 7 && !bspot; r++) for (const [c, rw] of HEX.ring(cap.col, cap.row, r)) if (g.canPlace(0, 'barracks', c, rw)) { bspot = [c, rw]; break; }
+const bar = g.placeBuilding('barracks', 0, bspot[0], bspot[1], true); bar.hp = bar.maxHp * 0.45; run(g, 2);
 ok(bar.burning && bar.hp < bar.maxHp * 0.45, 'damaged building burns');
 // transport: APC + 3 riflemen
 const apc = g.spawnUnit('transporter', 0, cap.x + 100, cap.y + 100);
@@ -56,10 +58,9 @@ const popBefore = g.popUsed(0);
 const nu = g.cmdUnload(0, [apc.id]); run(g, 0.2);
 ok(nu === 3 && inf.every(u => u.dead || g.units.includes(u)), 'unloaded 3 (nu=' + nu + ', pop ' + popBefore + '->' + g.popUsed(0) + ', dead aboard=' + inf.filter(u => u.dead).length + ')');
 // mine
-const mt = [Math.floor(cap.x / 32) + 6, Math.floor(cap.y / 32) + 6];
-let mspot = null; for (let dy = -3; dy <= 3 && !mspot; dy++) for (let dx = -3; dx <= 3; dx++) if (g.canPlace(0, 'mine', mt[0] + dx, mt[1] + dy)) { mspot = [mt[0] + dx, mt[1] + dy]; break; }
+let mspot = null; for (let r = 3; r < 8 && !mspot; r++) for (const [c, rw] of HEX.ring(cap.col, cap.row, r)) if (g.canPlace(0, 'mine', c, rw)) { mspot = [c, rw]; break; }
 const mine = g.placeBuilding('mine', 0, mspot[0], mspot[1], true);
-const victim = g.spawnUnit('lighttank', 1, (mspot[0] + 0.5) * 32, (mspot[1] + 0.5) * 32);
+const victim = g.spawnUnit('lighttank', 1, mine.x, mine.y);
 run(g, 1);
 ok(mine.dead && victim.hp < victim.maxHp, 'mine exploded under enemy vehicle (hp ' + Math.round(victim.hp) + '/' + victim.maxHp + ')');
 // medic
@@ -82,7 +83,7 @@ const vill = n.buildings.filter(b => b.isCity && b.owner < 0).sort((a, b) => Mat
 n.transferCity(vill, 0); n.computeTerritory();
 const ncap = vill;
 let hs = null;
-for (let r = 2; r < 7 && !hs; r++) for (let dy = -r; dy <= r && !hs; dy++) for (let dx = -r; dx <= r; dx++) if (n.canPlace(0, 'harbor', ncap.tx + dx, ncap.ty + dy)) { hs = [ncap.tx + dx, ncap.ty + dy]; break; }
+for (let r = 1; r < 5 && !hs; r++) for (const [c, rw] of HEX.ring(ncap.col, ncap.row, r)) if (n.canPlace(0, 'harbor', c, rw)) { hs = [c, rw]; break; }
 ok(!!hs, 'found coastal harbor spot on Archipelago');
 const hb = n.placeBuilding('harbor', 0, hs[0], hs[1], true);
 n.players[0].techs.add('naval');
@@ -92,7 +93,7 @@ const ships = n.units.filter(u => u.naval && u.owner === 0);
 ok(ships.length === 2, 'ships spawned on water (' + ships.length + ')');
 const sd = n.map.deposits.filter(d => d.kind === 'sea')[0];
 const boat = ships.find(u => u.type === 'builderboat');
-const rr = n.cmdBuild(0, [boat.id], 'oilrig', sd.x, sd.y);
+const rr = n.cmdBuild(0, [boat.id], 'oilrig', sd.col, sd.row);
 ok(rr.ok, 'oil rig placed: ' + (rr.reason || 'ok'));
 run(n, 60);
 ok(rr.b && rr.b.built, 'builder boat built the oil rig (progress ' + (rr.b ? rr.b.progress.toFixed(2) : '-') + ')');

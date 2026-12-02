@@ -2,6 +2,58 @@
 // Shared helpers: RNG, noise, math, heap, spatial hash, colors.
 const TILE = 32;
 
+// Pointy-top hexagon grid (odd-r offset coordinates). Sizes are in tiles: one hex covers about 4 tiles.
+const HEX = {
+  size: 1.25,
+  axial(x, y) {
+    const S = HEX.size;
+    const q = (Math.sqrt(3) / 3 * x - y / 3) / S, r = (2 / 3 * y) / S, s = -q - r;
+    let rq = Math.round(q), rr = Math.round(r);
+    const rs = Math.round(s);
+    const dq = Math.abs(rq - q), dr = Math.abs(rr - r), ds = Math.abs(rs - s);
+    if (dq > dr && dq > ds) rq = -rr - rs; else if (dr > ds) rr = -rq - rs;
+    return [rq, rr];
+  },
+  cell(x, y) { const [q, r] = HEX.axial(x, y); return [q + (r - (r & 1)) / 2, r]; },
+  center(col, row) { const S = HEX.size, q = col - (row - (row & 1)) / 2; return [S * Math.sqrt(3) * (q + row / 2), S * 1.5 * row]; },
+  toCube(col, row) { const q = col - (row - (row & 1)) / 2; return [q, row, -q - row]; },
+  fromCube(q, r) { return [q + (r - (r & 1)) / 2, r]; },
+  dist(c1, r1, c2, r2) {
+    const [q1, s1, z1] = HEX.toCube(c1, r1), [q2, s2, z2] = HEX.toCube(c2, r2);
+    return (Math.abs(q1 - q2) + Math.abs(s1 - s2) + Math.abs(z1 - z2)) / 2;
+  },
+  neighbors(col, row) {
+    return (row & 1)
+      ? [[col + 1, row], [col + 1, row - 1], [col, row - 1], [col - 1, row], [col, row + 1], [col + 1, row + 1]]
+      : [[col + 1, row], [col, row - 1], [col - 1, row - 1], [col - 1, row], [col - 1, row + 1], [col, row + 1]];
+  },
+  ring(col, row, rad) {
+    if (rad === 0) return [[col, row]];
+    const out = [];
+    for (let dr = -rad; dr <= rad; dr++) for (let dc = -rad - 1; dc <= rad + 1; dc++) {
+      const c = col + dc, r = row + dr;
+      if (HEX.dist(col, row, c, r) === rad) out.push([c, r]);
+    }
+    return out;
+  },
+  line(c1, r1, c2, r2) {
+    const n = HEX.dist(c1, r1, c2, r2);
+    const [aq, ar] = HEX.toCube(c1, r1), [bq, br] = HEX.toCube(c2, r2);
+    const out = [];
+    for (let i = 0; i <= n; i++) {
+      const t = n === 0 ? 0 : i / n;
+      const q = aq + (bq - aq) * t + 1e-6, r = ar + (br - ar) * t + 1e-6, s = -q - r;
+      let rq = Math.round(q), rr = Math.round(r);
+      const rs = Math.round(s);
+      const dq = Math.abs(rq - q), dr = Math.abs(rr - r), ds = Math.abs(rs - s);
+      if (dq > dr && dq > ds) rq = -rr - rs; else if (dr > ds) rr = -rq - rs;
+      out.push(HEX.fromCube(rq, rr));
+    }
+    return out;
+  },
+  dims(w, h) { return [Math.ceil(w / (Math.sqrt(3) * HEX.size)) + 3, Math.ceil(h / (1.5 * HEX.size)) + 3]; },
+};
+
 const Util = (() => {
   function mulberry32(seed) {
     let a = seed >>> 0;

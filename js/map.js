@@ -309,6 +309,38 @@ const MapGen = (() => {
   }
 
   // Carve fords/passes so every point of interest is reachable by ground from the first spawn.
+  // ---------------------------------------------------------------- hexagons
+  function buildHexIndex(m) {
+    const [cols, rows] = HEX.dims(m.w, m.h);
+    m.hexCols = cols; m.hexRows = rows;
+    m.cellOf = new Int32Array(m.w * m.h);
+    m.cellTiles = [];
+    for (let i = 0; i < cols * rows; i++) m.cellTiles.push([]);
+    for (let y = 0; y < m.h; y++) for (let x = 0; x < m.w; x++) {
+      const [c, r] = HEX.cell(x + 0.5, y + 0.5);
+      const idx = r * cols + c;
+      m.cellOf[y * m.w + x] = idx;
+      m.cellTiles[idx].push(y * m.w + x);
+    }
+  }
+  const cellAt = (m, x, y) => { const [c, r] = HEX.cell(x, y); return r * m.hexCols + c; };
+  function setCell(m, idx, t) { for (const i of m.cellTiles[idx]) m.tiles[i] = t; }
+  function cellType(m, idx) { const ts = m.cellTiles[idx]; return ts.length ? m.tiles[ts[0]] : T.DEEP; }
+
+  // Every hexagon gets one terrain type: the most common one among its tiles.
+  function hexify(m) {
+    const cnt = new Uint16Array(9);
+    for (let idx = 0; idx < m.cellTiles.length; idx++) {
+      const ts = m.cellTiles[idx];
+      if (!ts.length) continue;
+      cnt.fill(0);
+      for (const i of ts) cnt[m.tiles[i]]++;
+      let best = 0;
+      for (let t = 1; t < 9; t++) if (cnt[t] > cnt[best]) best = t;
+      for (const i of ts) m.tiles[i] = best;
+    }
+  }
+
   function ensureConnectivity(m, points) {
     const W = m.w, H = m.h;
     for (let guard = 0; guard < 60; guard++) {
@@ -336,12 +368,9 @@ const MapGen = (() => {
       }
       if (goal < 0) return;
       for (let cur = goal; cur >= 0; cur = from[cur]) {
-        const x = cur % W, y = (cur / W) | 0;
-        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-          const t = get(m, x + dx, y + dy);
-          if (t === T.DEEP) set(m, x + dx, y + dy, T.SHALLOW);
-          else if (t === T.MOUNTAIN) set(m, x + dx, y + dy, T.HILL);
-        }
+        const idx = m.cellOf[cur], t = cellType(m, idx);
+        if (t === T.DEEP) setCell(m, idx, T.SHALLOW);
+        else if (t === T.MOUNTAIN) setCell(m, idx, T.HILL);
       }
     }
   }
@@ -392,8 +421,38 @@ const MapGen = (() => {
       if (t === T.FOREST || t === T.HILL) set(m, x, y, T.GRASS);
       deps.push([x, y, 'gold']); made++;
     }
-    m.deposits = deps;
-    const pts = [...m.spawns, ...m.villages, ...m.deposits];
+    // ---- snap everything to hexagons
+    buildHexIndex(m);
+    hexify(m);
+    const landOk = (t) => TERRAIN[t].land && TERRAIN[t].ground > 0 && t !== T.FOREST && t !== T.HILL;
+    const cityCells = new Set();
+    for (const [x, y] of m.spawns) {
+      const [c, r] = HEX.cell(x, y);
+      cityCells.add(r * m.hexCols + c);
+      for (const [nc, nr] of [[c, r], ...HEX.neighbors(c, r)]) {
+        if (nc < 0 || nr < 0 || nc >= m.hexCols || nr >= m.hexRows) continue;
+        const idx = nr * m.hexCols + nc;
+        if (!landOk(cellType(m, idx))) setCell(m, idx, T.GRASS);
+      }
+    }
+    for (const [x, y] of m.villages) {
+      const idx = cellAt(m, x, y);
+      cityCells.add(idx);
+      if (!landOk(cellType(m, idx))) setCell(m, idx, T.GRASS);
+    }
+    const depCells = new Set();
+    const snapped = [];
+    for (const [x, y, kind] of deps) {
+      const idx = cellAt(m, x + 0.5, y + 0.5);
+      if (cityCells.has(idx) || depCells.has(idx) || !m.cellTiles[idx].length) continue;
+      depCells.add(idx);
+      const t = cellType(m, idx);
+      if (!(TERRAIN[t].land && TERRAIN[t].ground > 0)) setCell(m, idx, T.GRASS);
+      const col = idx % m.hexCols, row = (idx / m.hexCols) | 0, [hx, hy] = HEX.center(col, row);
+      snapped.push([Math.min(m.w - 1, Math.floor(hx)), Math.min(m.h - 1, Math.floor(hy)), kind]);
+    }
+    m.deposits = snapped;
+    const pts = [...m.spawns, ...m.villages, ...m.deposits].map(([x, y]) => [Math.min(m.w - 1, Math.floor(x)), Math.min(m.h - 1, Math.floor(y))]);
     ensureConnectivity(m, pts);
     // offshore oil deposits: water tiles near a coast
     const isWater = (x, y) => { const t = get(m, x, y); return t === T.DEEP || t === T.SHALLOW; };
@@ -406,10 +465,19 @@ const MapGen = (() => {
       const x = rng.int(2, m.w - 3), y = rng.int(2, m.h - 3);
       if (!isWater(x, y) || !isWater(x + 1, y) || !isWater(x - 1, y) || !isWater(x, y + 1) || !isWater(x, y - 1)) continue;
       if (!nearLand(x, y, 5) || nearLand(x, y, 1)) continue;
+      const sidx = cellAt(m, x + 0.5, y + 0.5);
+      if (depCells.has(sidx)) continue;
+      const sc = sidx % m.hexCols, sr = (sidx / m.hexCols) | 0;
+      if (![[sc, sr], ...HEX.neighbors(sc, sr)].every(([c2, r2]) => c2 >= 0 && r2 >= 0 && c2 < m.hexCols && r2 < m.hexRows && m.cellTiles[r2 * m.hexCols + c2].length && !TERRAIN[cellType(m, r2 * m.hexCols + c2)].land)) continue;
+      depCells.add(sidx);
       if (sea.some(([a, b]) => Math.hypot(a - x, b - y) < 7)) continue;
       sea.push([x, y, 'sea']);
     }
-    m.deposits = m.deposits.concat(sea).map(([x, y, kind]) => ({ x, y, kind: kind || 'xen' }));
+    m.deposits = m.deposits.concat(sea).map(([x, y, kind]) => {
+      const idx = cellAt(m, x + 0.5, y + 0.5), col = idx % m.hexCols, row = (idx / m.hexCols) | 0, [hx, hy] = HEX.center(col, row);
+      const tx = Math.min(m.w - 1, Math.max(0, Math.floor(hx))), ty = Math.min(m.h - 1, Math.max(0, Math.floor(hy)));
+      return { x: tx, y: ty, kind: kind || 'xen', col, row, cell: idx };
+    });
     m.villages = m.villages.map(([x, y]) => ({ x, y }));
     m.spawns = m.spawns.map(([x, y]) => ({ x, y }));
     void W;

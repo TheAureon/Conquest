@@ -124,7 +124,7 @@ class AIPlayer {
       const free = sea.filter((d) => !g.blocked[d.y * g.W + d.x]);
       if (!free.length || !g.canAfford(me, BUILDINGS.oilrig.cost)) break;
       free.sort((a, b) => Math.hypot(a.x * TILE - bt.x, a.y * TILE - bt.y) - Math.hypot(b.x * TILE - bt.x, b.y * TILE - bt.y));
-      g.cmdBuild(me, [bt.id], 'oilrig', free[0].x, free[0].y);
+      g.cmdBuild(me, [bt.id], 'oilrig', free[0].col, free[0].row);
     }
 
     // city upgrades
@@ -198,8 +198,8 @@ class AIPlayer {
     const ang = Math.atan2(foe.y - front.y, foe.x - front.x);
     for (let k = 0; k < 12; k++) {
       const r = 5 + this.rng() * 4, a = ang + (this.rng() - 0.5) * 1.2;
-      const tx = Math.floor((front.x + Math.cos(a) * r * TILE) / TILE), ty = Math.floor((front.y + Math.sin(a) * r * TILE) / TILE);
-      if (g.canPlace(me, 'mine', tx, ty)) return [tx, ty];
+      const [mc, mr] = HEX.cell(front.x / TILE + Math.cos(a) * r, front.y / TILE + Math.sin(a) * r);
+      if (g.canPlace(me, 'mine', mc, mr)) return [mc, mr];
     }
     return null;
   }
@@ -211,7 +211,7 @@ class AIPlayer {
       const f = this.freeDeposits(def.onDeposit);
       if (!f.length) return null;
       f.sort((a, b) => this.distToCity(a.x, a.y) - this.distToCity(b.x, b.y));
-      return [f[0].x, f[0].y];
+      return [f[0].col, f[0].row];
     }
     let cities = this.cities.slice();
     if (def.weapon) {
@@ -222,35 +222,31 @@ class AIPlayer {
       if (this.capital && this.rng() < 0.6) cities.unshift(this.capital);
     }
     for (const c of cities.slice(0, 4)) {
-      const cx = c.tx + 1, cy = c.ty + 1;
-      const a0 = this.rng() * Math.PI * 2;
-      for (let r = 3; r <= 7; r++) {
-        for (let k = 0; k < 16; k++) {
-          const a = a0 + (k / 16) * Math.PI * 2;
-          const tx = Math.round(cx + Math.cos(a) * r - def.size / 2), ty = Math.round(cy + Math.sin(a) * r - def.size / 2);
-          if (g.canPlace(me, type, tx, ty) && this.clearRing(tx, ty, def.size)) return [tx, ty];
-        }
+      for (let r = 2; r <= 4; r++) {
+        const ring = this.rng.shuffle(HEX.ring(c.col, c.row, r));
+        for (const [hc, hr] of ring) if (g.canPlace(me, type, hc, hr) && this.clearRing(hc, hr)) return [hc, hr];
       }
     }
     return null;
   }
 
-  clearRing(tx, ty, s) {
+  // keep paths open: a new building needs at least 4 walkable neighbouring hexes and must not touch a deposit hex
+  clearRing(col, row) {
     const g = this.g;
-    for (let y = ty - 1; y <= ty + s; y++) for (let x = tx - 1; x <= tx + s; x++) {
-      if (x >= tx && x < tx + s && y >= ty && y < ty + s) continue;
-      if (x < 0 || y < 0 || x >= g.W || y >= g.H) return false;
-      const tt = g.map.tiles[y * g.W + x];
-      if ((tt === T.DEEP || tt === T.SHALLOW) && !g.blocked[y * g.W + x]) continue;
-      if (!g.path.passable(x, y, 'ground')) return false;
-      if (g.depositAt[y * g.W + x] >= 0) return false;
+    let open = 0;
+    for (const [c, r] of HEX.neighbors(col, row)) {
+      const n = g.cellIndex(c, r);
+      if (n < 0 || !g.cellTiles[n].length) continue;
+      if (g.hexDep[n] >= 0 && !g.hexBld[n]) return false;
+      const t0 = g.cellTiles[n][0];
+      if (!g.hexBld[n] && (TERRAIN[g.map.tiles[t0]].ground > 0 || !TERRAIN[g.map.tiles[t0]].land)) open++;
     }
-    return true;
+    return open >= 4;
   }
 
   distToCity(x, y) {
     let best = Infinity;
-    for (const c of this.cities) best = Math.min(best, Math.hypot(c.tx + 1 - x, c.ty + 1 - y));
+    for (const c of this.cities) best = Math.min(best, Math.hypot(c.x / TILE - x, c.y / TILE - y));
     return best;
   }
 

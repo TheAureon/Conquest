@@ -77,17 +77,20 @@ class Renderer {
       sh.fragmentShader = 'varying vec3 vGW;\nuniform sampler2D uFogTex;\nuniform sampler2D uTerrTex;\nuniform float uFogOn;\nuniform vec2 uMapSize;\n' + (terrain ? HEX_GLSL : '') +
         sh.fragmentShader.replace('#include <dithering_fragment>', `#include <dithering_fragment>
         vec2 guv = vGW.xz / uMapSize;
-        ${terrain ? `if (uTerrOn > 0.5) {
-          vec2 hp = vGW.xz; vec2 hc = hexCell(hp); vec4 ho = hexOwner(hc);
-          vec2 hd = hp - hexCenter(hc); float hl = max(length(hd), 0.001);
-          vec2 hc2 = hexCell(hp + hd / hl * 0.24); vec4 ho2 = hexOwner(hc2);
+        ${terrain ? `vec2 hp = vGW.xz; vec2 hc = hexCell(hp);
+        vec2 hd = hp - hexCenter(hc); float hl = max(length(hd), 0.001);
+        vec2 hcO = hexCell(hp + hd / hl * 0.07);
+        bool outline = hcO.x != hc.x || hcO.y != hc.y;
+        if (uTerrOn > 0.5) {
+          vec4 ho = hexOwner(hc);
+          vec2 hc2 = hexCell(hp + hd / hl * 0.2); vec4 ho2 = hexOwner(hc2);
           bool crossing = hc2.x != hc.x || hc2.y != hc.y;
           bool edge = crossing && (abs(ho2.a - ho.a) > 0.01 || distance(ho2.rgb, ho.rgb) > 0.01);
           if (ho.a > 0.0) gl_FragColor.rgb = mix(gl_FragColor.rgb, ho.rgb, 0.24);
           if (edge && ho.a > 0.0) gl_FragColor.rgb = mix(gl_FragColor.rgb, ho.rgb * 1.15 + 0.06, 0.85);
-          else if (crossing) gl_FragColor.rgb *= 0.86;
-        }
-        if (uZoneOn > 0.5) { float zv = texture2D(uZoneTex, guv).r; gl_FragColor.rgb = mix(gl_FragColor.rgb * 0.55, gl_FragColor.rgb * 1.05 + vec3(0.02, 0.07, 0.03), zv); }` : ''}
+          else if (outline) gl_FragColor.rgb *= 0.82;
+        } else if (outline && vGW.y > -0.4) gl_FragColor.rgb *= 0.84;
+        if (uZoneOn > 0.5) { float zv = texture2D(uZoneTex, (hc + 0.5) / uHexDims).r; gl_FragColor.rgb = mix(gl_FragColor.rgb * 0.55, gl_FragColor.rgb * 1.05 + vec3(0.02, 0.07, 0.03), zv); }` : ''}
         if (uFogOn > 0.5) { float fv = texture2D(uFogTex, guv).r; gl_FragColor.rgb *= fv; }`);
     };
     mat.customProgramCacheKey = () => (terrain ? 'gscd-terrain' : 'gscd-fog');
@@ -256,10 +259,11 @@ class Renderer {
     this.buildDeposits();
     // territory & fog textures
     this.hexVer = -1; this.zoneVer = -1;
-    this.zoneData = new Uint8Array(W * H * 4);
-    this.zoneTex = new THREE.DataTexture(this.zoneData, W, H, THREE.RGBAFormat);
-    this.zoneTex.magFilter = THREE.LinearFilter; this.zoneTex.minFilter = THREE.LinearFilter; this.zoneTex.needsUpdate = true;
+    this.zoneData = new Uint8Array(g.hexCols * g.hexRows * 4);
+    this.zoneTex = new THREE.DataTexture(this.zoneData, g.hexCols, g.hexRows, THREE.RGBAFormat);
+    this.zoneTex.magFilter = THREE.NearestFilter; this.zoneTex.minFilter = THREE.NearestFilter; this.zoneTex.needsUpdate = true;
     this.U.uZoneTex.value = this.zoneTex;
+    this.U.uHexDims.value.set(g.hexCols, g.hexRows);
     this.U.uTerrOn.value = g.mode === 'territory' ? 1 : 0;
     this.U.uHexSize.value = HEX.size;
     this.terrData = new Uint8Array(W * H * 4);
@@ -289,73 +293,72 @@ class Renderer {
     this.updateCamera();
   }
 
+  // Hex terrain: every hexagon is a flat-topped prism whose height and colour come from its terrain type.
   buildHeights() {
-    const g = this.game, W = g.W, H = g.H, m = g.map;
-    const hv = new Float32Array((W + 1) * (H + 1));
-    const tileH = (x, y) => {
-      x = Util.clamp(x, 0, W - 1); y = Util.clamp(y, 0, H - 1);
-      const t = m.tiles[y * W + x];
-      let h = TERRAIN_H[t];
-      if (t === T.MOUNTAIN) h += Util.hash2(x, y, 17) * 1.3;
-      else if (t === T.HILL) h += Util.hash2(x, y, 18) * 0.15;
-      return h;
-    };
-    for (let j = 0; j <= H; j++) for (let i = 0; i <= W; i++) {
-      const a = tileH(i - 1, j - 1), b = tileH(i, j - 1), c = tileH(i - 1, j), d = tileH(i, j);
-      let h = (a + b + c + d) / 4;
-      const mx = Math.max(a, b, c, d);
-      if (mx > 1.5) h = h * 0.6 + mx * 0.4; // sharper peaks
-      hv[j * (W + 1) + i] = h;
+    const g = this.game, m = g.map, cols = g.hexCols, rows = g.hexRows;
+    const H = { [T.DEEP]: -0.55, [T.SHALLOW]: -0.28, [T.SAND]: 0.02, [T.GRASS]: 0.06, [T.FOREST]: 0.08, [T.HILL]: 0.3, [T.MOUNTAIN]: 0.55, [T.ROAD]: 0.04, [T.WASTE]: 0.05 };
+    this.hexH = new Float32Array(cols * rows).fill(-0.6);
+    this.hexT = new Int8Array(cols * rows).fill(-1);
+    for (let idx = 0; idx < cols * rows; idx++) {
+      const ts = g.cellTiles[idx];
+      if (!ts.length) continue;
+      const t = m.tiles[ts[0]];
+      this.hexT[idx] = t;
+      const col = idx % cols, row = (idx / cols) | 0;
+      this.hexH[idx] = H[t] + (TERRAIN[t].land ? Util.hash2(col, row, 77) * 0.025 : 0);
     }
-    this.hv = hv;
   }
 
   groundAt(x, z) {
-    const g = this.game, W = g.W, H = g.H;
-    x = Util.clamp(x, 0, W); z = Util.clamp(z, 0, H);
-    const i = Math.min(W - 1, Math.floor(x)), j = Math.min(H - 1, Math.floor(z));
-    const fx = x - i, fz = z - j, hv = this.hv, w1 = W + 1;
-    const a = hv[j * w1 + i], b = hv[j * w1 + i + 1], c = hv[(j + 1) * w1 + i], d = hv[(j + 1) * w1 + i + 1];
-    return (a * (1 - fx) + b * fx) * (1 - fz) + (c * (1 - fx) + d * fx) * fz;
+    const g = this.game;
+    const [c, r] = HEX.cell(x, z);
+    if (c < 0 || r < 0 || c >= g.hexCols || r >= g.hexRows) return -0.6;
+    return this.hexH[r * g.hexCols + c];
   }
   // gameplay surface height (units float on water surface, sit on land)
   surfaceAt(x, z) { return Math.max(-0.12, this.groundAt(x, z)); }
 
   buildTerrain() {
-    const g = this.game, W = g.W, H = g.H, m = g.map;
-    const geo = new THREE.PlaneGeometry(W, H, W, H);
-    geo.rotateX(-Math.PI / 2);
-    geo.translate(W / 2, 0, H / 2);
-    const pos = geo.attributes.position, n = pos.count;
-    const colors = new Float32Array(n * 3);
-    const tmp = new THREE.Color(), acc = new THREE.Color();
+    const g = this.game, cols = g.hexCols, rows = g.hexRows, S = HEX.size;
+    const pos = [], nor = [], col = [];
     const tcol = TERRAIN.map((t) => new THREE.Color(t.color));
-    tcol[T.FOREST] = new THREE.Color('#3f6b34');
-    for (let k = 0; k < n; k++) {
-      const x = Math.round(pos.getX(k)), z = Math.round(pos.getZ(k));
-      const h = this.hv[z * (W + 1) + x];
-      pos.setY(k, h);
-      acc.setRGB(0, 0, 0);
-      let cnt = 0;
-      for (const [dx, dz] of [[-1, -1], [0, -1], [-1, 0], [0, 0]]) {
-        const tx = Util.clamp(x + dx, 0, W - 1), tz = Util.clamp(z + dz, 0, H - 1);
-        acc.add(tcol[m.tiles[tz * W + tx]]); cnt++;
+    tcol[T.FOREST] = new THREE.Color('#3e6a32');
+    tcol[T.MOUNTAIN] = new THREE.Color('#6f6860');
+    tcol[T.DEEP] = new THREE.Color('#2a4f6a'); tcol[T.SHALLOW] = new THREE.Color('#4f8a8a');
+    const corners = [];
+    for (let k = 0; k < 6; k++) { const a = (60 * k - 30) * Math.PI / 180; corners.push([Math.cos(a) * S, Math.sin(a) * S]); }
+    const c0 = new THREE.Color(), cs = new THREE.Color();
+    const push = (x, y, z, nx, ny, nz, c) => { pos.push(x, y, z); nor.push(nx, ny, nz); col.push(c.r, c.g, c.b); };
+    for (let idx = 0; idx < cols * rows; idx++) {
+      const t = this.hexT[idx];
+      if (t < 0) continue;
+      const hc = idx % cols, hr = (idx / cols) | 0;
+      const [cx, cz] = HEX.center(hc, hr);
+      const h = this.hexH[idx];
+      const v = 0.93 + Util.hash2(hc, hr, 9) * 0.14;
+      c0.copy(tcol[t]).multiplyScalar(v);
+      cs.copy(c0).multiplyScalar(0.62);
+      for (let k = 0; k < 6; k++) {
+        const [ax, az] = corners[k], [bx, bz] = corners[(k + 1) % 6];
+        // top
+        push(cx, h, cz, 0, 1, 0, c0); push(cx + bx, h, cz + bz, 0, 1, 0, c0); push(cx + ax, h, cz + az, 0, 1, 0, c0);
+        // side (only where the neighbour is lower — always emit, it's cheap)
+        const mx = (ax + bx) / 2, mz = (az + bz) / 2, ml = Math.hypot(mx, mz), nx = mx / ml, nz = mz / ml;
+        const bot = -1.1;
+        push(cx + ax, h, cz + az, nx, 0, nz, cs); push(cx + bx, h, cz + bz, nx, 0, nz, cs); push(cx + bx, bot, cz + bz, nx, 0, nz, cs);
+        push(cx + ax, h, cz + az, nx, 0, nz, cs); push(cx + bx, bot, cz + bz, nx, 0, nz, cs); push(cx + ax, bot, cz + az, nx, 0, nz, cs);
       }
-      acc.multiplyScalar(1 / cnt);
-      if (h > 0.9) acc.lerp(tmp.set('#6f6860'), Util.clamp((h - 0.9) / 0.6, 0, 1));
-      if (h > 2.45) acc.lerp(tmp.set('#e6ebef'), Util.clamp((h - 2.45) / 0.3, 0, 0.9));
-      if (h < -0.05) acc.lerp(tmp.set('#c2b07a'), Util.clamp(-h / 0.2, 0, 0.8));
-      const v = 0.94 + Util.hash2(x, z, 9) * 0.12;
-      colors[k * 3] = acc.r * v; colors[k * 3 + 1] = acc.g * v; colors[k * 3 + 2] = acc.b * v;
     }
-    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-    geo.computeVertexNormals();
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+    geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(nor), 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(col), 3));
+    geo.computeBoundingSphere();
     const mesh = new THREE.Mesh(geo, this.matTerrain);
     mesh.receiveShadow = true;
     this.world.add(mesh);
-    // dark skirt under the map edges
-    const skirt = new THREE.Mesh(new THREE.PlaneGeometry(W + 400, H + 400), new THREE.MeshBasicMaterial({ color: '#081624' }));
-    skirt.rotation.x = -Math.PI / 2; skirt.position.set(W / 2, -1.2, H / 2);
+    const skirt = new THREE.Mesh(new THREE.PlaneGeometry(g.W + 400, g.H + 400), new THREE.MeshBasicMaterial({ color: '#081624' }));
+    skirt.rotation.x = -Math.PI / 2; skirt.position.set(g.W / 2, -1.2, g.H / 2);
     this.world.add(skirt);
   }
 
@@ -370,33 +373,37 @@ class Renderer {
   }
 
   buildProps() {
-    const g = this.game, W = g.W, H = g.H, m = g.map;
-    const trees = [], rocks = [];
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-      const t = m.tiles[y * W + x];
+    const g = this.game, cols = g.hexCols, rows = g.hexRows, S = HEX.size;
+    const trees = [], rocks = [], peaks = [];
+    for (let idx = 0; idx < cols * rows; idx++) {
+      const t = this.hexT[idx];
+      if (t < 0) continue;
+      const hc = idx % cols, hr = (idx / cols) | 0, [cx, cz] = HEX.center(hc, hr);
+      const rnd = (k) => Util.hash2(hc, hr, k);
       if (t === T.FOREST) {
-        const n = 2 + Math.floor(Util.hash2(x, y, 4) * 2.5);
-        for (let k = 0; k < n; k++) trees.push([x + 0.15 + Util.hash2(x, y, 10 + k) * 0.7, y + 0.15 + Util.hash2(x, y, 20 + k) * 0.7, 0.75 + Util.hash2(x, y, 30 + k) * 0.6, Util.hash2(x, y, 40 + k)]);
-      } else if ((t === T.GRASS || t === T.HILL) && Util.hash2(x, y, 5) > 0.965) {
-        trees.push([x + 0.5, y + 0.5, 0.7 + Util.hash2(x, y, 6) * 0.4, Util.hash2(x, y, 7)]);
-      } else if (t === T.MOUNTAIN && Util.hash2(x, y, 8) > 0.6) {
-        if (Util.hash2(x, y, 9) > 0.5) rocks.push([x + 0.2 + Util.hash2(x, y, 11) * 0.6, y + 0.2 + Util.hash2(x, y, 12) * 0.6, 0.5 + Util.hash2(x, y, 13) * 0.6, Util.hash2(x, y, 14)]);
-      } else if ((t === T.WASTE || t === T.SAND) && Util.hash2(x, y, 15) > 0.97) {
-        rocks.push([x + 0.5, y + 0.5, 0.4 + Util.hash2(x, y, 16) * 0.4, Util.hash2(x, y, 17)]);
+        const n = 3 + Math.floor(rnd(4) * 3);
+        for (let k = 0; k < n; k++) { const a = rnd(10 + k) * 6.28, d = Math.sqrt(rnd(20 + k)) * S * 0.72; trees.push([cx + Math.cos(a) * d, cz + Math.sin(a) * d, 0.75 + rnd(30 + k) * 0.5, rnd(40 + k), idx]); }
+      } else if (t === T.MOUNTAIN) {
+        peaks.push([cx + (rnd(1) - 0.5) * 0.3, cz + (rnd(2) - 0.5) * 0.3, 0.8 + rnd(3) * 0.9, rnd(5), idx]);
+      } else if ((t === T.GRASS || t === T.HILL) && rnd(5) > 0.93) {
+        trees.push([cx + (rnd(6) - 0.5) * S, cz + (rnd(7) - 0.5) * S, 0.7 + rnd(8) * 0.4, rnd(9), idx]);
+      } else if ((t === T.HILL || t === T.WASTE || t === T.SAND) && rnd(11) > 0.8) {
+        rocks.push([cx + (rnd(12) - 0.5) * S, cz + (rnd(13) - 0.5) * S, 0.4 + rnd(14) * 0.5, rnd(15), idx]);
       }
     }
-    const M4 = new THREE.Matrix4(), Q = new THREE.Quaternion(), P = new THREE.Vector3(), S = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0), C = new THREE.Color();
-    const inst = (geo, list, tint) => {
+    const M4 = new THREE.Matrix4(), Q = new THREE.Quaternion(), P = new THREE.Vector3(), Sc = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0), C = new THREE.Color();
+    const inst = (geo, list, tint, flatScale) => {
       if (!list.length) return null;
       const im = new THREE.InstancedMesh(geo, this.matBody, list.length);
       im.userData.tiles = new Int32Array(list.length);
       im.userData.mats = [];
       im.userData.hidden = new Uint8Array(list.length);
-      list.forEach(([x, z, s, r], i) => {
-        P.set(x, this.groundAt(x, z), z); Q.setFromAxisAngle(Y, r * 6.28); S.set(s, s * (0.85 + r * 0.4), s);
-        M4.compose(P, Q, S); im.setMatrixAt(i, M4);
+      list.forEach(([x, z, sc, r, cell], i) => {
+        P.set(x, this.hexH[cell], z); Q.setFromAxisAngle(Y, r * 6.28);
+        if (flatScale) Sc.set(1, sc, 1); else Sc.set(sc, sc * (0.85 + r * 0.4), sc);
+        M4.compose(P, Q, Sc); im.setMatrixAt(i, M4);
         im.userData.mats.push(M4.clone());
-        im.userData.tiles[i] = Math.floor(z) * W + Math.floor(x);
+        im.userData.tiles[i] = g.cellTiles[cell][0];
         C.setScalar(tint[0] + r * tint[1]); im.setColorAt(i, C);
       });
       im.castShadow = true; im.receiveShadow = true;
@@ -405,6 +412,12 @@ class Renderer {
     };
     this.treeMesh = inst(Models.treeGeometry(), trees, [0.8, 0.35]);
     this.rockMesh = inst(Models.rockGeometry(), rocks, [0.85, 0.25]);
+    // mountain peaks: six-sided cones filling the hex, with a snowy tip
+    const pk = new Models.Builder();
+    pk.cone(S * 0.95, 1.0, '#7d766d', 0, 0.5, 0, 6);
+    pk.cone(S * 0.35, 0.36, '#eef2f5', 0, 0.84, 0, 6);
+    const pg = pk.build();
+    this.peakMesh = inst(pg, peaks, [0.85, 0.2], true);
     this.propSig = '';
   }
 
@@ -415,7 +428,9 @@ class Renderer {
       const mesh = new THREE.Mesh(geos[d.kind] || geos.xen, this.matGlow);
       mesh.userData.shared = true;
       mesh.userData.sea = d.kind === 'sea';
-      mesh.position.set(d.x + 0.5, d.kind === 'sea' ? -0.1 : this.groundAt(d.x + 0.5, d.y + 0.5), d.y + 0.5);
+      const [hx, hz] = HEX.center(d.col, d.row);
+      mesh.userData.hx = hx; mesh.userData.hz = hz;
+      mesh.position.set(hx, d.kind === 'sea' ? -0.1 : this.groundAt(hx, hz), hz);
       mesh.rotation.y = i * 1.7;
       this.world.add(mesh);
       return mesh;
@@ -467,7 +482,7 @@ class Renderer {
     if (this.zoneVer === g.zoneVersion) return;
     this.zoneVer = g.zoneVersion;
     const d = this.zoneData;
-    for (let i = 0; i < z.length; i++) d[i * 4] = z[i] ? 255 : 0;
+    for (let idx = 0; idx < g.cellTiles.length; idx++) { const ts = g.cellTiles[idx]; d[idx * 4] = ts.length && z[ts[0]] ? 255 : 0; }
     this.zoneTex.needsUpdate = true;
   }
 
@@ -631,7 +646,7 @@ class Renderer {
     if (sig !== this.propSig) {
       this.propSig = sig;
       const zero = this._zeroM || (this._zeroM = new THREE.Matrix4().makeScale(0, 0, 0));
-      for (const im of [this.treeMesh, this.rockMesh]) {
+      for (const im of [this.treeMesh, this.rockMesh, this.peakMesh]) {
         if (!im) continue;
         const d = im.userData;
         let changed = false;
@@ -646,8 +661,8 @@ class Renderer {
     if (this.depMeshes) {
       g.map.deposits.forEach((d, i) => {
         const m = this.depMeshes[i];
-        m.visible = !g.blocked[d.y * g.W + d.x];
-        if (m.visible) m.position.y = (m.userData.sea ? -0.1 : this.groundAt(d.x + 0.5, d.y + 0.5)) + Math.sin(t * 1.5 + i) * 0.03;
+        m.visible = !g.hexBld[d.cell];
+        if (m.visible) m.position.y = (m.userData.sea ? -0.1 : this.groundAt(m.userData.hx, m.userData.hz)) + Math.sin(t * 1.5 + i) * 0.03;
       });
     }
     // selection rings
@@ -930,7 +945,7 @@ class Renderer {
       if (m.body) grp.add(new THREE.Mesh(m.body, this.matGhostOk));
       if (m.turret) { const tm = new THREE.Mesh(m.turret, this.matGhostOk); tm.position.y = m.turretY; grp.add(tm); }
       const sz = BUILDINGS[pl.type].size;
-      const foot = new THREE.Mesh(new THREE.PlaneGeometry(sz, sz).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#50ff78', transparent: true, opacity: 0.35, depthWrite: false }));
+      const foot = new THREE.Mesh(new THREE.CircleGeometry(HEX.size * 0.98, 6, Math.PI / 6).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#50ff78', transparent: true, opacity: 0.4, depthWrite: false }));
       foot.position.y = 0.06; foot.renderOrder = 3;
       grp.add(foot); grp.userData.foot = foot;
       const def = BUILDINGS[pl.type];
@@ -949,15 +964,15 @@ class Renderer {
       let gm = this.lineGhosts[i];
       if (i >= tiles.length) { if (gm) gm.visible = false; continue; }
       if (!gm) {
-        gm = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.6, 0.96), new THREE.MeshBasicMaterial({ color: '#50ff78', transparent: true, opacity: 0.4, depthWrite: false }));
+        gm = new THREE.Mesh(new THREE.CylinderGeometry(HEX.size * 0.95, HEX.size * 0.95, 0.6, 6), new THREE.MeshBasicMaterial({ color: '#50ff78', transparent: true, opacity: 0.4, depthWrite: false }));
         this.scene.add(gm); this.lineGhosts.push(gm);
       }
-      const [lx, ly, ok] = tiles[i];
-      gm.visible = true; gm.position.set(lx + 0.5, Math.max(0, this.groundAt(lx + 0.5, ly + 0.5)) + 0.3, ly + 0.5);
+      const [lc, lr, ok] = tiles[i], [lx, lz] = HEX.center(lc, lr);
+      gm.visible = true; gm.position.set(lx, Math.max(0, this.groundAt(lx, lz)) + 0.3, lz);
       gm.material.color.set(ok ? '#50ff78' : '#ff4040');
     }
     if (tiles.length) { this.ghost.visible = false; return; }
-    const x = pl.tx + sz / 2, z = pl.ty + sz / 2;
+    const [x, z] = HEX.center(pl.col, pl.row);
     this.ghost.visible = true;
     this.ghost.position.set(x, BUILDINGS[pl.type].onWater ? -0.12 : Math.max(0, this.groundAt(x, z)), z);
     this.ghost.userData.foot.material.color.set(pl.valid ? '#50ff78' : '#ff4040');
@@ -1163,8 +1178,7 @@ class Renderer {
     const w = this.screenToWorld(sx, sy);
     for (const b of g.buildings) {
       if (b.dead || !this.ents.has(b.id)) continue;
-      const x0 = b.tx * TILE, y0 = b.ty * TILE, S = b.size * TILE, pad = 6;
-      if (w.x >= x0 - pad && w.x < x0 + S + pad && w.y >= y0 - pad && w.y < y0 + S + pad) return b;
+      if (Math.hypot(w.x - b.x, w.y - b.y) < TILE * HEX.size * 0.95) return b;
     }
     // tall buildings: test projected center
     for (const b of g.buildings) {

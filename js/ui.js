@@ -583,7 +583,7 @@ const UI = (() => {
     if (owner < 0) { who = 'Neutral village'; hint = 'Select soldiers, then click it to capture.'; }
     else if (owner === me) {
       who = 'Yours';
-      if (e.isCity) hint = `Level ${e.level} — select it to train Engineers or grow it.`;
+      if (e.isCity) hint = `Level ${e.level} — click it, then press Grow (U).`;
       else if (e.def.mine) hint = 'Hidden from enemies.';
       else if (e.cargo) hint = `Carrying ${e.cargo.length}. Select ${e.def.cargo.carries === 'inf' ? 'infantry' : 'ground units'} and click it to board.`;
       else if (e.burning) hint = 'On fire! Repair it with an Engineer to put it out.';
@@ -769,7 +769,10 @@ const UI = (() => {
     if (e.research) return `${ic('research')}Researching ${TECHS[e.research.key].name}`;
     if (e.def.produces) return `${ic('pause')}Idle — pick a unit to train below`;
     if (e.type === 'lab') return `${ic('pause')}Idle — open Research (F2)`;
-    if (e.def.onDeposit) return g.terrOwner[e.ty * g.W + e.tx] === e.owner ? `${ic('xenite')}Mining +${e.def.xen} Xenite/s` : `${ic('warn')}Stopped — deposit is outside your borders`;
+    if (e.def.incC || e.def.incX) {
+      const ok = !e.def.needsTerritory || g.mode !== 'territory' || g.terrOwner[g.centerTile(e)] === e.owner;
+      return ok ? (e.def.incX ? `${ic('xenite')}Producing +${e.def.incX} Xenite/s` : `${ic('credits')}Producing +${e.def.incC} credits/s`) : `${ic('warn')}Stopped — it is outside your borders`;
+    }
     return `${ic('check')}${esc(e.def.desc)}`;
   }
 

@@ -4,21 +4,6 @@
 
 const STEP = 1 / 30;
 
-// Pointy-top hexagon grid used for Territory mode (sizes in tiles).
-const HEX = {
-  size: 2.2,
-  axial(x, y) {
-    const S = HEX.size;
-    let q = (Math.sqrt(3) / 3 * x - y / 3) / S, r = (2 / 3 * y) / S;
-    let s = -q - r;
-    let rq = Math.round(q), rr = Math.round(r), rs = Math.round(s);
-    const dq = Math.abs(rq - q), dr = Math.abs(rr - r), ds = Math.abs(rs - s);
-    if (dq > dr && dq > ds) rq = -rr - rs; else if (dr > ds) rr = -rq - rs;
-    return [rq, rr];
-  },
-  cell(x, y) { const [q, r] = HEX.axial(x, y); return [q + (r - (r & 1)) / 2, r]; },
-  center(col, row) { const S = HEX.size, q = col - (row - (row & 1)) / 2; return [S * Math.sqrt(3) * (q + row / 2), S * 1.5 * row]; },
-};
 const CAPTURE_R = 2.3; // tiles from city center
 
 class Game {
@@ -50,6 +35,12 @@ class Game {
     this.bldAt = new Int32Array(N);
     this.depositAt = new Int16Array(N).fill(-1);
     m.deposits.forEach((d, i) => { this.depositAt[d.y * W + d.x] = i; });
+    // hexagon grid: every building occupies exactly one hex
+    this.hexCols = m.hexCols; this.hexRows = m.hexRows;
+    this.cellOf = m.cellOf; this.cellTiles = m.cellTiles;
+    this.hexBld = new Int32Array(m.hexCols * m.hexRows);
+    this.hexDep = new Int16Array(m.hexCols * m.hexRows).fill(-1);
+    m.deposits.forEach((d, i) => { this.hexDep[d.cell] = i; });
     this.terrOwner = new Int8Array(N).fill(-1);
     this.terrInf = new Float32Array(N);
     this.terrVersion = 0; this.terrDirty = true; this.borderSegs = [];
@@ -86,7 +77,12 @@ class Game {
       const c = this.createCity(i, s.x, s.y, 2, true, nextName());
       this.players[i].capitalId = c.id;
     });
-    for (const v of m.villages) this.createCity(-1, v.x, v.y, 1, false, nextName());
+    for (const v of m.villages) {
+      const [vc, vr] = HEX.cell(v.x, v.y), vi = vr * this.hexCols + vc;
+      if (vc < 0 || vr < 0 || vc >= this.hexCols || vr >= this.hexRows || this.hexBld[vi] || this.hexDep[vi] >= 0) continue;
+      if (this.cellTiles[vi].some((i) => TERRAIN[m.tiles[i]].ground <= 0)) continue;
+      this.createCity(-1, v.x, v.y, 1, false, nextName());
+    }
 
     this.computeTerritory();
     this.updateEconomy();
@@ -140,11 +136,26 @@ class Game {
   }
 
   // ------------------------------------------------------------------ creation
+  // hex helpers ------------------------------------------------------------
+  cellIndex(col, row) { return col < 0 || row < 0 || col >= this.hexCols || row >= this.hexRows ? -1 : row * this.hexCols + col; }
+  cellOfPoint(px, py) { const [c, r] = HEX.cell(px / TILE, py / TILE); return this.cellIndex(c, r); }
+  centerTile(b) { return Util.clamp(Math.floor(b.y / TILE), 0, this.H - 1) * this.W + Util.clamp(Math.floor(b.x / TILE), 0, this.W - 1); }
+  hexFootprint(col, row) {
+    const idx = this.cellIndex(col, row);
+    const tiles = idx >= 0 ? this.cellTiles[idx] : [];
+    const [hx, hy] = HEX.center(col, row);
+    let tx = Infinity, ty = Infinity;
+    for (const i of tiles) { tx = Math.min(tx, i % this.W); ty = Math.min(ty, (i / this.W) | 0); }
+    return { idx, tiles, x: hx * TILE, y: hy * TILE, tx: tiles.length ? tx : Math.floor(hx), ty: tiles.length ? ty : Math.floor(hy) };
+  }
+
   createCity(owner, cx, cy, level, capital, name) {
     const def = BUILDINGS.city;
+    const [col, row] = HEX.cell(cx, cy);
+    const fp = this.hexFootprint(col, row);
     const c = {
-      id: this.nextId++, kind: 'building', type: 'city', def, owner, tx: cx - 1, ty: cy - 1, size: 2,
-      x: cx * TILE, y: cy * TILE, radius: TILE * 1.2, hp: 0, maxHp: 0, built: true, progress: 1,
+      id: this.nextId++, kind: 'building', type: 'city', def, owner, tx: fp.tx, ty: fp.ty, size: 2, col, row, cell: fp.idx, tiles: fp.tiles,
+      x: fp.x, y: fp.y, radius: TILE * HEX.size, hp: 0, maxHp: 0, built: true, progress: 1,
       queue: [], rally: null, research: null, cd: 0, target: null, retargetT: 0, lastHit: -99, lastAttacker: -1,
       isCity: true, level, capital, name, capture: { owner: -1, progress: 0 }, capT: 0, upgrade: null,
       turretAngle: 0, seen: false, seenOwner: owner, seenLevel: level,
@@ -158,19 +169,20 @@ class Game {
   }
 
   markFootprint(b, on) {
-    for (let y = b.ty; y < b.ty + b.size; y++) for (let x = b.tx; x < b.tx + b.size; x++) {
-      const i = y * this.W + x;
+    for (const i of b.tiles) {
       this.blocked[i] = on ? 1 : 0;
       this.bldAt[i] = on ? b.id : 0;
     }
+    if (b.cell >= 0) this.hexBld[b.cell] = on ? b.id : 0;
   }
 
-  placeBuilding(type, owner, tx, ty, built) {
+  placeBuilding(type, owner, col, row, built) {
     const def = BUILDINGS[type];
     const maxHp = def.hp * (this.has(owner, 'fortify') ? 1.4 : 1);
+    const fp = this.hexFootprint(col, row);
     const b = {
-      id: this.nextId++, kind: 'building', type, def, owner, tx, ty, size: def.size,
-      x: (tx + def.size / 2) * TILE, y: (ty + def.size / 2) * TILE, radius: def.size * TILE * 0.6,
+      id: this.nextId++, kind: 'building', type, def, owner, tx: fp.tx, ty: fp.ty, size: def.size, col, row, cell: fp.idx, tiles: fp.tiles,
+      x: fp.x, y: fp.y, radius: TILE * HEX.size,
       hp: built ? maxHp : maxHp * 0.1, maxHp, built, progress: built ? 1 : 0, queue: [], rally: null,
       research: null, cd: 0, target: null, retargetT: 0, lastHit: -99, lastAttacker: -1, isCity: false,
       turretAngle: 0, seen: false, seenOwner: owner,
@@ -183,8 +195,8 @@ class Game {
     // push units out of the footprint
     for (const u of this.units) {
       if (u.air || u.dead) continue;
-      const tx2 = this.tileOf(u.x), ty2 = this.tileOf(u.y);
-      if (tx2 >= tx && tx2 < tx + def.size && ty2 >= ty && ty2 < ty + def.size) this.unstick(u);
+      const ti = this.tileOf(u.y) * this.W + this.tileOf(u.x);
+      if (this.blocked[ti]) this.unstick(u);
     }
     return b;
   }
@@ -258,7 +270,7 @@ class Game {
         p._power += 150 + b.level * 120;
       } else if (b.built) {
         if (b.def.incC || b.def.incX) {
-          const ok = !b.def.needsTerritory || this.mode !== 'territory' || this.terrOwner[b.ty * this.W + b.tx] === b.owner;
+          const ok = !b.def.needsTerritory || this.mode !== 'territory' || this.terrOwner[this.centerTile(b)] === b.owner;
           if (ok) { p._c += b.def.incC || 0; p._x += b.def.incX || 0; }
         }
         if (b.def.popCap) p._pop += b.def.popCap;
@@ -287,7 +299,7 @@ class Game {
     if (this.mode === 'territory') this.hexTerritory();
     else for (const c of this.buildings) {
       if (!c.isCity || c.dead || c.owner < 0) continue;
-      const r = CITY.levels[c.level].radius, cx = c.tx + 1, cy = c.ty + 1;
+      const r = CITY.levels[c.level].radius, cx = c.x / TILE, cy = c.y / TILE;
       const bonus = c.capital ? 0.5 : 0;
       for (let y = Math.max(0, Math.floor(cy - r - 1)); y <= Math.min(H - 1, Math.ceil(cy + r)); y++) {
         for (let x = Math.max(0, Math.floor(cx - r - 1)); x <= Math.min(W - 1, Math.ceil(cx + r)); x++) {
@@ -301,7 +313,7 @@ class Game {
     // neutral villages keep their own footprint
     for (const c of this.buildings) {
       if (!c.isCity || c.dead || c.owner >= 0) continue;
-      for (let y = c.ty; y < c.ty + 2; y++) for (let x = c.tx; x < c.tx + 2; x++) own[y * W + x] = -1;
+      for (const i of c.tiles) own[i] = -1;
     }
     const n = this.players.length;
     const counts = new Array(n).fill(0);
@@ -331,8 +343,8 @@ class Game {
   // Territory mode: every hexagon cell belongs to the city with the strongest claim on its center.
   hexTerritory() {
     const W = this.W, H = this.H, own = this.terrOwner;
-    const cols = Math.ceil(W / (Math.sqrt(3) * HEX.size)) + 3, rows = Math.ceil(H / (1.5 * HEX.size)) + 3;
-    if (!this.hexCells || this.hexCols !== cols) { this.hexCols = cols; this.hexRows = rows; this.hexCells = new Int8Array(cols * rows); }
+    const cols = this.hexCols, rows = this.hexRows;
+    if (!this.hexCells) this.hexCells = new Int8Array(cols * rows);
     const cells = this.hexCells;
     cells.fill(-1);
     const cities = this.buildings.filter((c) => c.isCity && !c.dead && c.owner >= 0);
@@ -340,17 +352,14 @@ class Game {
       const [hx, hy] = HEX.center(col, row);
       let best = -1, bv = -1e9;
       for (const c of cities) {
-        const r = CITY.levels[c.level].radius + 0.6, d = Math.hypot(hx - (c.tx + 1), hy - (c.ty + 1));
+        const r = CITY.levels[c.level].radius + 0.6, d = Math.hypot(hx - c.x / TILE, hy - c.y / TILE);
         if (d > r) continue;
         const v = r - d + (c.capital ? 0.5 : 0);
         if (v > bv) { bv = v; best = c.owner; }
       }
       cells[row * cols + col] = best;
     }
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-      const [col, row] = HEX.cell(x + 0.5, y + 0.5);
-      if (col >= 0 && row >= 0 && col < cols && row < rows) own[y * W + x] = cells[row * cols + col];
-    }
+    for (let i = 0; i < W * H; i++) own[i] = cells[this.cellOf[i]];
     this.hexVersion = (this.hexVersion || 0) + 1;
   }
 
@@ -370,10 +379,14 @@ class Game {
       for (const b of this.buildings) {
         if (b.dead || b.owner < 0 || b.def.mine || b.def.wall || (!b.isCity && !b.built)) continue;
         const r = b.isCity ? 8 + b.level : 5, z = this.zones[b.owner];
-        const cx = Math.floor(b.x / TILE), cy = Math.floor(b.y / TILE), off = this.circleOffsets(r);
-        for (let k = 0; k < off.length; k += 2) {
-          const x = cx + off[k], y = cy + off[k + 1];
-          if (x >= 0 && y >= 0 && x < W && y < H) z[y * W + x] = 1;
+        const bx = b.x / TILE, by = b.y / TILE;
+        const rr = Math.ceil(r / (1.5 * HEX.size)) + 1, rc = Math.ceil(r / (Math.sqrt(3) * HEX.size)) + 1;
+        for (let row = Math.max(0, b.row - rr); row <= Math.min(this.hexRows - 1, b.row + rr); row++) {
+          for (let col = Math.max(0, b.col - rc); col <= Math.min(this.hexCols - 1, b.col + rc); col++) {
+            const [hx, hy] = HEX.center(col, row);
+            if (Math.hypot(hx - bx, hy - by) > r) continue;
+            for (const i of this.cellTiles[row * this.hexCols + col]) z[i] = 1;
+          }
         }
       }
     }
@@ -415,7 +428,7 @@ class Game {
     }
     for (const b of this.buildings) {
       if (b.dead) continue;
-      if (vis[b.ty * W + b.tx] || vis[(b.ty + b.size - 1) * W + b.tx + b.size - 1]) {
+      if (vis[this.centerTile(b)]) {
         b.seen = true; b.seenOwner = b.owner; b.seenLevel = b.level;
       }
     }
@@ -429,36 +442,38 @@ class Game {
   }
 
   // ------------------------------------------------------------------ placement
-  canPlace(pid, type, tx, ty) {
+  // Can `pid` place a `type` building on hex (col,row)? Every building takes exactly one hexagon.
+  canPlace(pid, type, col, row) {
     const def = BUILDINGS[type];
     if (!def || type === 'city') return false;
-    for (let y = ty; y < ty + def.size; y++) {
-      for (let x = tx; x < tx + def.size; x++) {
-        if (x < 0 || y < 0 || x >= this.W || y >= this.H) return false;
-        const i = y * this.W + x, t = TERRAIN[this.map.tiles[i]];
-        if (def.onWater) { if (t.land) return false; }
-        else if (!t.land || t.ground <= 0) return false;
-        if (this.blocked[i]) return false;
-        if (def.mine) { if (this.mineAt(x, y)) return false; continue; }
-        if (!def.onWater && !this.inZone(pid, i)) return false;
-        const dep = this.depositAt[i];
-        if (def.onDeposit) { if (dep < 0 || this.map.deposits[dep].kind !== def.onDeposit) return false; }
-        else if (dep >= 0) return false;
-      }
+    const idx = this.cellIndex(col, row);
+    if (idx < 0) return false;
+    const tiles = this.cellTiles[idx];
+    if (!tiles.length || this.hexBld[idx]) return false;
+    for (const i of tiles) {
+      const t = TERRAIN[this.map.tiles[i]];
+      if (def.onWater) { if (t.land) return false; }
+      else if (!t.land || t.ground <= 0) return false;
+      if (this.blocked[i]) return false;
     }
+    if (def.mine) return !this.mineAt(col, row);
+    const ct = tiles[0];
+    if (!def.onWater && !this.inZone(pid, ct)) return false;
+    const dep = this.hexDep[idx];
+    if (def.onDeposit) { if (dep < 0 || this.map.deposits[dep].kind !== def.onDeposit) return false; }
+    else if (dep >= 0) return false;
+    if (this.mineAt(col, row)) return false;
     if (def.coastal) {
-      let coast = false;
-      for (let y = ty - 2; y <= ty + def.size + 1 && !coast; y++) for (let x = tx - 2; x <= tx + def.size + 1; x++) {
-        if (x < 0 || y < 0 || x >= this.W || y >= this.H) continue;
-        const t = this.map.tiles[y * this.W + x];
-        if (t === T.DEEP || t === T.SHALLOW) { coast = true; break; }
-      }
+      const coast = HEX.neighbors(col, row).some(([c, r]) => {
+        const n = this.cellIndex(c, r);
+        return n >= 0 && this.cellTiles[n].length && !TERRAIN[this.map.tiles[this.cellTiles[n][0]]].land;
+      });
       if (!coast) return false;
     }
     return true;
   }
 
-  mineAt(x, y) { return this.buildings.some((b) => !b.dead && b.def.mine && b.tx === x && b.ty === y); }
+  mineAt(col, row) { return this.buildings.some((b) => !b.dead && b.def.mine && b.col === col && b.row === row); }
 
   placeReason(type) {
     const def = BUILDINGS[type];
@@ -902,11 +917,7 @@ class Game {
   }
 
   edgeDist(x, y, t) {
-    if (t.kind === 'building') {
-      const x0 = t.tx * TILE, y0 = t.ty * TILE, x1 = x0 + t.size * TILE, y1 = y0 + t.size * TILE;
-      const dx = Math.max(x0 - x, 0, x - x1), dy = Math.max(y0 - y, 0, y - y1);
-      return Math.hypot(dx, dy);
-    }
+    if (t.kind === 'building') return Math.max(0, Math.hypot(t.x - x, t.y - y) - TILE * HEX.size * 0.9);
     return Math.max(0, Math.hypot(t.x - x, t.y - y) - t.radius);
   }
 
@@ -1305,9 +1316,13 @@ class Game {
     if (def.move !== 'air') {
       const ring = [];
       for (let r = 1; r <= 3 && !ring.length; r++) {
-        for (let ty = b.ty - r; ty < b.ty + b.size + r; ty++) for (let tx = b.tx - r; tx < b.tx + b.size + r; tx++) {
-          const edge = tx === b.tx - r || ty === b.ty - r || tx === b.tx + b.size + r - 1 || ty === b.ty + b.size + r - 1;
-          if (edge && this.path.passable(tx, ty, def.move, b.owner)) ring.push([tx, ty]);
+        for (const [c, rw] of HEX.ring(b.col, b.row, r)) {
+          const n = this.cellIndex(c, rw);
+          if (n < 0) continue;
+          for (const i of this.cellTiles[n]) {
+            const tx = i % this.W, ty = (i / this.W) | 0;
+            if (this.path.passable(tx, ty, def.move, b.owner)) ring.push([tx, ty]);
+          }
         }
       }
       if (ring.length) {

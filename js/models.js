@@ -258,8 +258,8 @@ const Models = (() => {
 
   function cityModel(c, level, capital, neutral) {
     const body = new Builder(), glow = new Builder();
-    body.box(1.9, 0.08, 1.9, '#5a5e63', 0, 0.04, 0);
-    body.box(1.7, 0.04, 1.7, '#6c7076', 0, 0.09, 0);
+    body.cyl(HEX.size * 0.98, HEX.size * 0.98, 0.08, '#5a5e63', 0, 0.04, 0, 0, 0, 6);
+    body.cyl(HEX.size * 0.9, HEX.size * 0.9, 0.04, '#6c7076', 0, 0.09, 0, 0, 0, 6);
     if (level >= 3) {
       const wc = sh(c, -0.3);
       body.box(1.94, 0.18, 0.08, wc, 0, 0.12, 0.93).box(1.94, 0.18, 0.08, wc, 0, 0.12, -0.93);
@@ -381,11 +381,13 @@ const Models = (() => {
         body.cyl(0.03, 0.12, 0.9, '#c9a227', 0.2, 0.7, 0.2, 0, 0, 4);
         glow.sphere(0.06, '#ff8a3d', 0.2, 1.17, 0.2, 6);
         break;
-      case 'wall':
-        body.box(0.98, 0.62, 0.98, '#8b8f94', 0, 0.31, 0);
-        body.box(1.0, 0.08, 1.0, sh(c, -0.1), 0, 0.5, 0);
-        body.box(0.98, 0.06, 0.98, '#a2a7ad', 0, 0.65, 0);
+      case 'wall': {
+        const R = HEX.size * 0.99;
+        body.cyl(R, R, 0.62, '#8b8f94', 0, 0.31, 0, 0, 0, 6);
+        body.cyl(R * 1.01, R * 1.01, 0.08, sh(c, -0.1), 0, 0.5, 0, 0, 0, 6);
+        body.cyl(R * 0.97, R, 0.06, '#a2a7ad', 0, 0.65, 0, 0, 0, 6);
         break;
+      }
       case 'gate':
         body.box(0.24, 0.85, 0.24, '#8b8f94', 0, 0.42, 0.38).box(0.24, 0.85, 0.24, '#8b8f94', 0, 0.42, -0.38);
         body.box(0.3, 0.12, 1.0, sh(c, -0.1), 0, 0.85, 0);
