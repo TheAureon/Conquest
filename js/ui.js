@@ -96,6 +96,9 @@ const UI = (() => {
   }
 
   // ================================================================ init
+  // Panels that redraw themselves react on mouse *press*, so a redraw between press and release can't swallow the click.
+  const onPress = (el, fn) => el.addEventListener('pointerdown', (e) => { if (e.button === 0) fn(e); });
+
   function init(app) {
     App = app;
     loadSettings();
@@ -129,7 +132,7 @@ const UI = (() => {
       if (a === 'help') openHelp(true);
       if (a === 'orbital') App.input.startOrbital();
     });
-    $('#card').addEventListener('click', (e) => {
+    onPress($('#card'), (e) => {
       const b = e.target.closest('.cbtn');
       if (!b || b.classList.contains('empty')) return;
       runSlot(+b.dataset.i);
@@ -141,7 +144,7 @@ const UI = (() => {
       showSlotTip(cardSlots[tipSlot], b);
     });
     $('#card').addEventListener('mouseleave', hideTip);
-    $('#build-tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) setTab(+b.dataset.tab); });
+    onPress($('#build-tabs'), (e) => { const b = e.target.closest('[data-tab]'); if (b) setTab(+b.dataset.tab); });
     // generic [data-tip] tooltips
     document.addEventListener('mouseover', (e) => {
       const el = e.target.closest('[data-tip]');
@@ -152,21 +155,21 @@ const UI = (() => {
       const el = e.target.closest('[data-tip]');
       if (el && !el.contains(e.relatedTarget)) hideTip();
     });
-    $('#selection').addEventListener('click', onSelectionClick);
+    onPress($('#selection'), onSelectionClick);
     $('#notes').addEventListener('click', (e) => {
       const n = e.target.closest('.note');
       if (n && n.dataset.x) App.renderer.centerOn(+n.dataset.x, +n.dataset.y);
     });
-    $('#proposals').addEventListener('click', (e) => {
+    onPress($('#proposals'), (e) => {
       const b = e.target.closest('[data-pid]');
       if (!b) return;
       App.game.dip.respond(+b.dataset.pid, b.dataset.ans === 'yes');
       b.closest('.proposal').remove();
     });
-    $('#guide').addEventListener('click', (e) => {
+    onPress($('#guide'), (e) => {
       if (e.target.closest('[data-guide=toggle]')) { settings.showGuide = !settings.showGuide; saveSettings(); guideSig = ''; updateGuide(true); }
     });
-    $('#scoreboard').addEventListener('click', (e) => {
+    onPress($('#scoreboard'), (e) => {
       if (e.target.closest('.sb-head')) { settings.sbCollapsed = !settings.sbCollapsed; saveSettings(); updateScoreboard(); }
       const row = e.target.closest('[data-player]');
       if (row) openDiplomacy();
@@ -900,8 +903,11 @@ const UI = (() => {
   }
 
   // ================================================================ modals
+  let lastModalHtml = '';
   function openModal(kind, html, refresh, pause) {
     modalKind = kind;
+    lastModalHtml = '';
+    $('#modal-box').onpointerdown = null;
     $('#modal-box').innerHTML = html;
     $('#modal-box').className = 'panel modal-' + kind;
     $('#modal').classList.remove('hidden');
@@ -1017,7 +1023,7 @@ const UI = (() => {
       const me = g.humanId, p = g.players[me];
       const labs = g.buildings.filter((b) => !b.dead && b.owner === me && b.type === 'lab' && b.built);
       const idle = labs.filter((l) => !l.research).length;
-      let html = `<h2>${ic('research')} Research <span class="mh-sub">${labs.length ? `${labs.length} lab${labs.length > 1 ? 's' : ''} · <b class="${idle ? 'good' : ''}">${idle} free</b>` : '<b class="bad">No Research Lab</b>'} · <span class="c">${ic('credits')}${Util.fmt(p.credits)}</span> <span class="x">${ic('xenite')}${Util.fmt(p.xenite)}</span></span>${closeBtn('r-close')}</h2>`;
+      let html = `<h2>${ic('research')} Research <span class="mh-sub">${labs.length ? `${labs.length} lab${labs.length > 1 ? 's' : ''} · <b class="${idle ? 'good' : ''}">${idle} free</b>` : '<b class="bad">No Research Lab</b>'} · <span class="c">${ic('credits')}<span id="r-cr"></span></span> <span class="x">${ic('xenite')}<span id="r-xn"></span></span></span>${closeBtn('r-close')}</h2>`;
       html += labs.length ? '<p class="mh-help">Click a technology to research it in a free lab. Each tier needs the one before it.</p>'
         : `<p class="mh-help warnbox">${ic('warn')}Select an Engineer and press <kbd>R</kbd> to build a Research Lab first.</p>`;
       html += '<div class="tech-tree">';
@@ -1033,18 +1039,20 @@ const UI = (() => {
           html += `<div class="tech ${cls}" data-tech="${k}"><div class="tech-top"><b>${t.name}</b>${done ? `<span class="tstate good">${ic('check')}Done</span>` : busy ? '<span class="tstate">Researching…</span>' : ''}</div><small>${t.desc}</small>`;
           if (!done) html += `<div class="tc"><span class="c ${p.credits < t.cost.c ? 'short' : ''}">${ic('credits')}${t.cost.c}</span>${t.cost.x ? `<span class="x ${p.xenite < t.cost.x ? 'short' : ''}">${ic('xenite')}${t.cost.x}</span>` : ''}<span class="tm">${ic('clock')}${t.time}s</span></div>`;
           if (!reqOk && !done) html += `<div class="req">${ic('warn')}Needs ${t.req.filter((r) => !p.techs.has(r)).map((r) => TECHS[r].name).join(' + ')}</div>`;
-          if (lab) html += `<div class="tprog" style="width:${(1 - lab.research.t / lab.research.total) * 100}%"></div>`;
+          if (lab) html += `<div class="tprog" data-lab="${lab.id}"></div>`;
           html += '</div>';
         }
         html += '</div>';
       }
       html += '</div>';
-      $('#modal-box').innerHTML = html;
-      $('#r-close').onclick = closeModal;
+      if (html !== lastModalHtml) { lastModalHtml = html; $('#modal-box').innerHTML = html; $('#r-close').onclick = closeModal; }
+      if ($('#r-cr')) { $('#r-cr').textContent = Util.fmt(p.credits); $('#r-xn').textContent = Util.fmt(p.xenite); }
+      document.querySelectorAll('#modal-box .tprog[data-lab]').forEach((el) => { const l = g.ent(+el.dataset.lab); if (l && l.research) el.style.width = (1 - l.research.t / l.research.total) * 100 + '%'; });
     };
     openModal('research', '', render, false);
     render();
-    $('#modal-box').onclick = (e) => {
+    $('#modal-box').onpointerdown = (e) => {
+      if (e.button !== 0) return;
       const t = e.target.closest('[data-tech]');
       if (!t || t.classList.contains('done')) return;
       const me = g.humanId;
@@ -1068,7 +1076,7 @@ const UI = (() => {
       const myP = me >= 0 ? g.players[me].power + 1 : 1;
       let html = `<h2>${ic('diplomacy')} Diplomacy ${closeBtn('d-close')}</h2>`;
       html += `<div class="rel-legend"><span class="rel war">${ic('war')}War</span> units fight <span class="rel neutral">${ic('neutral')}Neutral</span> no fighting, no trade <span class="rel peace">${ic('peace')}Peace</span> +0.6 credits/s trade <span class="rel alliance">${ic('alliance')}Alliance</span> shared vision &amp; victory</div>`;
-      if (dip.peaceLocked()) html += `<p class="mh-help calmbox">${ic('peace')}Peace period: war can't be declared for another ${Util.fmtTime(g.cfg.peaceTime - g.time)}.</p>`;
+      if (dip.peaceLocked()) html += `<p class="mh-help calmbox">${ic('peace')}Peace period: war can't be declared yet (see the timer at the top of the screen).</p>`;
       html += '<div class="nations">';
       for (const p of g.players) {
         if (p.id === me) continue;
@@ -1079,7 +1087,7 @@ const UI = (() => {
         let acts = '';
         if (me >= 0 && p.alive && g.players[me].alive) {
           const cd = dip.proposalCooldown(me, p.id);
-          const dis = cd > 0 ? `disabled data-tip="Wait ${Math.ceil(cd)}s before asking again"` : '';
+          const dis = cd > 0 ? 'disabled data-tip="Wait a little before asking again"' : '';
           if (dip.canPropose(me, p.id, 'peace')) acts += `<button class="btn small" data-d="peace" data-p="${p.id}" ${dis}>${ic('peace')}Offer Peace</button>`;
           if (dip.canPropose(me, p.id, 'alliance')) acts += `<button class="btn small good" data-d="alliance" data-p="${p.id}" ${dis}>${ic('alliance')}Offer Alliance</button>`;
           if (r === 'alliance') acts += `<button class="btn small" data-d="break" data-p="${p.id}">End Alliance</button>`;
@@ -1107,13 +1115,18 @@ const UI = (() => {
         html += '</tr>';
       }
       html += '</table></details>';
+      if (html === lastModalHtml) return;
+      lastModalHtml = html;
+      const det = $('#modal-box details.world'), open = det && det.open;
       $('#modal-box').innerHTML = html;
+      if (open) $('#modal-box details.world').open = true;
       $('#d-close').onclick = closeModal;
       injectIcons($('#modal-box'));
     };
     openModal('diplomacy', '', render, false);
     render();
-    $('#modal-box').onclick = (e) => {
+    $('#modal-box').onpointerdown = (e) => {
+      if (e.button !== 0) return;
       const b = e.target.closest('[data-d]');
       if (!b || b.disabled) return;
       const me = g.humanId, other = +b.dataset.p, d = b.dataset.d, dip = g.dip, name = g.players[other].name;
