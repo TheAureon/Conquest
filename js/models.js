@@ -447,9 +447,11 @@ const Models = (() => {
       return glow.build();
     }
     if (kind === 'sea') {
-      glow.torus(0.38, 0.03, '#ff9a3d', 0, 0.02, 0);
-      glow.torus(0.22, 0.025, '#ffc070', 0, 0.02, 0);
-      glow.sphere(0.07, '#2a2018', 0, 0.0, 0, 8);
+      // dark oil slick with a small marker buoy (rings looked like a selection circle)
+      glow.cyl(0.42, 0.42, 0.012, '#15110d', 0, 0.0, 0, 0, 0, 12);
+      glow.cyl(0.26, 0.26, 0.014, '#2b2016', 0.05, 0.004, -0.04, 0, 0, 10);
+      glow.cyl(0.05, 0.065, 0.16, '#ff8a2a', 0, 0.08, 0, 0, 0, 8);
+      glow.sphere(0.045, '#ffd070', 0, 0.18, 0, 6);
       return glow.build();
     }
     glow.oct(0.13, '#9b5cf0', -0.15, 0.15, 0.08, 2.0, 0.3);

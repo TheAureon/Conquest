@@ -493,3 +493,6 @@ details.world summary { cursor: pointer; color: var(--accent); font-weight: 600;
   #guide { width: 250px; }
   .sel-side { display: none; }
 }
+
+/* eliminated player watching the rest of the war */
+body.spectating #card-wrap, body.spectating #guide, body.spectating #orbital-btn { display: none !important; }

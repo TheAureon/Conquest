@@ -332,6 +332,7 @@ const UI = (() => {
   // ================================================================ game start
   function onGameStart() {
     showScreen('hud');
+    document.body.classList.remove('spectating');
     closeModal();
     notes = []; $('#notes').innerHTML = ''; $('#proposals').innerHTML = '';
     cardSig = ''; selSig = null; guideSig = ''; guideDone = new Set(); tab = 4; renderTabs();
@@ -352,6 +353,7 @@ const UI = (() => {
     updateHoverTip();
     if (hudT > 0) return;
     hudT = 0.12;
+    document.body.classList.toggle('spectating', !!g.humanDefeated);
     const me = g.humanId, p = g.players[me];
     if (p) {
       $('#r-credits').textContent = Util.fmt(p.credits);
@@ -786,7 +788,7 @@ const UI = (() => {
     const el = $('#selection');
     const p0 = g.players[Math.max(0, g.humanId)];
     selActions = buildSelActions(sel);
-    const sig = Math.floor(p0.credits / 50) + '|' + App.input.mode + '|' + sel.map((e) => e.id + ':' + (e.cargo ? e.cargo.length : '') + Math.round(e.hp) + ':' + (e.queue ? e.queue.length + ':' + (e.queue[0] ? Math.round(e.queue[0].t) : '') : '') + (e.research ? Math.round(e.research.t) : '') + (e.upgrade ? Math.round(e.upgrade.t) : '') + (e.capture ? Math.round(e.capture.progress * 4) : '') + (e.order ? e.order.type + (e.target ? 1 : 0) : '') + (e.level || '') + e.owner + (e.built ? 1 : Math.round(e.progress * 100))).join(',');
+    const sig = (g.humanDefeated ? 'X' : '') + Math.floor(p0.credits / 50) + '|' + App.input.mode + '|' + sel.map((e) => e.id + ':' + (e.cargo ? e.cargo.length : '') + Math.round(e.hp) + ':' + (e.queue ? e.queue.length + ':' + (e.queue[0] ? Math.round(e.queue[0].t) : '') : '') + (e.research ? Math.round(e.research.t) : '') + (e.upgrade ? Math.round(e.upgrade.t) : '') + (e.capture ? Math.round(e.capture.progress * 4) : '') + (e.order ? e.order.type + (e.target ? 1 : 0) : '') + (e.level || '') + e.owner + (e.built ? 1 : Math.round(e.progress * 100))).join(',');
     if (sig === selSig) return;
     selSig = sig;
     if (!sel.length) {
