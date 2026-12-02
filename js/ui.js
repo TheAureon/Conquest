@@ -1094,7 +1094,7 @@ const UI = (() => {
           if (r !== 'war') acts += `<button class="btn small danger" data-d="war" data-p="${p.id}" ${dip.canDeclareWar(me, p.id) ? '' : 'disabled data-tip="Not allowed during the peace period"'}>${ic('war')}Declare War</button>`;
           acts += `<span class="gifts"><button class="btn small" data-d="tc" data-p="${p.id}" data-tip="Gift 100 credits — improves their opinion of you">${ic('credits')}100</button><button class="btn small" data-d="tx" data-p="${p.id}" data-tip="Gift 50 xenite — improves their opinion of you">${ic('xenite')}50</button></span>`;
         }
-        const opw = Math.abs(op) / 2, opl = op >= 0 ? 50 : 50 - opw;
+        const opw = Math.round(Math.abs(op) / 2), opl = op >= 0 ? 50 : 50 - opw;
         html += `<div class="nation ${p.alive ? '' : 'dead'}" style="--pc:${p.color}">
           <div class="n-id"><span class="n-color"></span><div><b>${esc(p.name)}</b><small>${p.isHuman ? 'Human' : 'AI · ' + AI_DIFF[p.difficulty].label} · ${p.cities} cities · ${p.alive ? strength : 'Eliminated'}</small></div></div>
           <span class="rel ${r}">${ic(REL_IC[r])}${p.alive ? REL_LABEL[r] : 'Out'}</span>
