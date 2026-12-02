@@ -147,7 +147,7 @@ class Renderer {
 
   // ================================================================ sizing & camera
   resize() {
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const dpr = Math.min(1.5, window.devicePixelRatio || 1);
     this.dpr = dpr;
     this.vw = window.innerWidth; this.vh = window.innerHeight;
     this.gl.setPixelRatio(dpr);
@@ -681,7 +681,7 @@ class Renderer {
       if (e.kind === 'unit') {
         const x = e.x / TILE, z = e.y / TILE;
         ring(x, e.air ? Math.max(0, this.groundAt(x, z)) : this.surfaceAt(x, z), z, (e.radius / TILE) * 1.6 + 0.12, enemy);
-      } else ring(e.x / TILE, this.groundAt(e.x / TILE, e.y / TILE), e.y / TILE, e.size * 0.78, enemy);
+      } else ring(e.x / TILE, this.groundAt(e.x / TILE, e.y / TILE), e.y / TILE, HEX.size * 1.08, enemy);
     }
     for (; k < this.selPool.length; k++) this.selPool[k].visible = false;
   }
@@ -1032,7 +1032,7 @@ class Renderer {
       if (!vis || !(sel.has(b.id) || b.hp < b.maxHp || !b.built || ui.hover === b)) continue;
       const p = this.project(x, this.groundAt(x, zz) + 1.1, zz);
       if (!onScreen(p)) continue;
-      const w = 22 + b.size * 14 * Math.min(1.4, z);
+      const w = 30 + 20 * Math.min(1.4, z);
       this.bar(ctx, p.x, p.y, w, b.hp / b.maxHp);
       if (!b.built) this.bar(ctx, p.x, p.y + 6, w, b.progress, '#ffd23d');
       else if (b.queue.length) { const q = b.queue[0]; this.bar(ctx, p.x, p.y + 6, w, 1 - q.t / q.total, '#5ab4ff'); }
@@ -1184,7 +1184,7 @@ class Renderer {
     for (const b of g.buildings) {
       if (b.dead || !this.ents.has(b.id)) continue;
       const p = this.worldToScreen(b.x, b.y, 0.6);
-      if (Math.hypot(p.x - sx, p.y - sy) < 14 + b.size * 6 * this.zoom) return b;
+      if (Math.hypot(p.x - sx, p.y - sy) < 16 + 8 * this.zoom) return b;
     }
     return null;
   }

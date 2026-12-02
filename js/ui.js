@@ -612,8 +612,6 @@ const UI = (() => {
     { id: 'military', label: 'Military', icon: 'build', items: ['barracks', 'factory', 'hangar', 'harbor', 'hospital'] },
     { id: 'defense', label: 'Defense', icon: 'shield', items: ['wall', 'gate', 'turret', 'cannonturret', 'samsite', 'plasmatower', 'mine', 'navalmine'] },
   ];
-  const ITEM_KEYS = ['Q', 'W', 'E', 'R', 'A', 'S', 'D', 'F'];
-  const TAB_KEYS = ['Z', 'X', 'C', 'V', 'B', 'N'];
   let tab = 0;
 
   function unitStatsDesc(def) {
@@ -635,12 +633,14 @@ const UI = (() => {
     if (me < 0 || g.humanDefeated) return slots;
     const p = g.players[me];
     TABS[tab].items.forEach((type, i) => {
-      const key = ITEM_KEYS[i];
+      const key = '';
       if (UNITS[type]) {
         const def = UNITS[type];
         const prodName = def.producer === 'city' ? 'city' : BUILDINGS[def.producer].name;
         const hasProducer = g.producersOf(me, type).length > 0;
-        const locked = def.tech && !g.has(me, def.tech) ? `Research ${TECHS[def.tech].name} first` : !hasProducer ? `Build a ${prodName} first` : null;
+        const owned = g.buildings.filter((b) => !b.dead && b.owner === me && (b.def.produces || []).includes(type));
+        const noProd = !owned.length ? `Build a ${prodName} first` : owned.every((b) => b.isCity && b.upgrade) ? 'Your cities are busy growing' : `Your ${prodName} is still being built`;
+        const locked = def.tech && !g.has(me, def.tech) ? `Research ${TECHS[def.tech].name} first` : !hasProducer ? noProd : null;
         const cnt = g.buildings.reduce((n, b) => n + (b.owner === me && !b.dead ? b.queue.filter((q) => q.type === type).length : 0), 0);
         slots[i] = {
           key, icon: Sprites.icon(type, p.color), title: def.name, label: SHORT[type] || def.name,
@@ -752,10 +752,10 @@ const UI = (() => {
       if (e.target && e.def.weapon) return `${ic('sword')}Fighting ${e.target.isCity ? e.target.name : e.target.def.name}`;
       if (o === 'build') return `${ic('build')}Building ${e.order.target ? e.order.target.def.name : ''}`;
       if (o === 'repair') return `${ic('repair')}Repairing`;
-      return { idle: `${ic('pause')}Waiting for orders — right-click to move`, move: `${ic('play')}Moving`, amove: `${ic('attack')}Advancing, ready to fight`, attack: `${ic('sword')}Attacking`, hold: `${ic('hold')}Holding position` }[o] || o;
+      return { idle: `${ic('pause')}Waiting for orders — click the ground to move`, move: `${ic('play')}Moving`, amove: `${ic('attack')}Advancing, ready to fight`, attack: `${ic('sword')}Attacking`, hold: `${ic('hold')}Holding position` }[o] || o;
     }
     if (e.isCity) {
-      if (e.owner < 0) return `${ic('flag')}Neutral village — right-click it with units to capture`;
+      if (e.owner < 0) return `${ic('flag')}Neutral village — select soldiers and click it to capture`;
       if (e.owner !== g.humanId) return `${ic('city')}Level ${e.level} ${e.capital ? 'capital' : 'city'}`;
       if (e.upgrade) return `${ic('upgrade')}Growing to level ${e.level + 1}…`;
       if (e.queue.length) return `${ic('gear')}Training ${UNITS[e.queue[0].type].name}`;
@@ -863,7 +863,7 @@ const UI = (() => {
         plasmatower: 'Heavy defense tower. Shoots ground and air.',
         radar: 'Reveals a huge area — very useful in Fog of War.',
       };
-      const t = !e.built ? 'Select an Engineer and right-click this to help build it.' : tips[e.type];
+      const t = !e.built ? 'Idle Engineers come and build this automatically. You can also select Engineers and click it.' : tips[e.type];
       if (t) side = `<div class="side-hint">${t}</div>`;
     } else if (!side && e.owner < 0) side = `<div class="side-hint">Move soldiers or Engineers next to this village and wait — it becomes yours. Enemy units nearby stop the capture.</div>`;
     else if (!side && e.owner >= 0 && !mine && e.isCity) side = `<div class="side-hint">${g.hostile(g.humanId, e.owner) ? 'Bombard it below 25% HP, then walk infantry in to capture it.' : 'You are not at war with them. Declare war in Diplomacy (F3) to attack.'}</div>`;

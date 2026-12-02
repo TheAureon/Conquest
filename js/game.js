@@ -586,9 +586,11 @@ class Game {
     const def = UNITS[type];
     const ps = this.producersOf(pid, type);
     if (!ps.length) {
-      const any = this.buildings.some((b) => !b.dead && b.owner === pid && (b.def.produces || []).includes(type));
+      const mine = this.buildings.filter((b) => !b.dead && b.owner === pid && (b.def.produces || []).includes(type));
       const name = def.producer === 'city' ? 'city' : BUILDINGS[def.producer].name;
-      return { ok: false, reason: any ? `Your ${name} is still being built` : `Build a ${name} first` };
+      if (!mine.length) return { ok: false, reason: `Build a ${name} first` };
+      if (mine.every((b) => b.isCity && b.upgrade)) return { ok: false, reason: 'Your cities are busy growing — try again in a moment' };
+      return { ok: false, reason: `Your ${name} is still being built` };
     }
     ps.sort((a, c) => a.queue.length - c.queue.length);
     return this.cmdTrain(pid, ps[0].id, type);

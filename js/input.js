@@ -284,6 +284,8 @@ class Input {
     const g = this.g;
     const k = e.key;
     if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT')) return;
+    // Escape closes windows everywhere, including the main menu
+    if (k === 'Escape' && UI.isModalOpen() && UI.getModalKind() !== 'end' && (!this.active() || !this.mode)) { UI.closeModal(); return; }
     if (!this.active()) return;
     if (['F1', 'F2', 'F3', 'F10', 'Tab'].includes(k)) e.preventDefault();
     if ((k === 'z' || k === 'Z') && !e.ctrlKey && !e.metaKey && !UI.isModalOpen()) {

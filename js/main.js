@@ -71,7 +71,7 @@ const App = {
     this.last = ts;
     const g = this.game;
     if (g) {
-      const eff = this.demo ? 1 : this.pauseCount > 0 ? 0 : this.speed;
+      const eff = this.demo ? (document.getElementById('setup').classList.contains('hidden') ? 1 : 0) : this.pauseCount > 0 ? 0 : this.speed;
       this.acc += dt * eff;
       let steps = 0;
       while (this.acc >= STEP && steps < 12) { g.update(STEP); this.acc -= STEP; steps++; }
@@ -90,7 +90,9 @@ const App = {
         R.centerOn(cx + Math.cos(this.demoT * 0.05) * g.W * TILE * 0.22, cy + Math.sin(this.demoT * 0.07) * g.H * TILE * 0.2);
         if (g.over && this.demoT > 5) this.startDemo();
       } else this.input.update(dt);
-      this.renderer.render(eff ? dt * Math.min(eff, 1.5) : 0, this.input.uiState());
+      // the setup screen covers the whole view: don't spend time rendering the demo battle behind it
+      const hidden = this.demo && !document.getElementById('setup').classList.contains('hidden');
+      if (!hidden) this.renderer.render(eff ? dt * Math.min(eff, 1.5) : 0, this.input.uiState());
       if (!this.demo) UI.update(dt);
     }
     requestAnimationFrame((t) => this.loop(t));

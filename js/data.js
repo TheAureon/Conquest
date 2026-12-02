@@ -268,7 +268,6 @@ const BUILDINGS = {
   },
 };
 
-const BUILD_MENU = UNITS.engineer.builds;
 
 const CITY = {
   levels: [
@@ -338,4 +337,3 @@ const MODES = {
   domination: { name: 'Domination', desc: 'Every capital is a Core with extra armor. Destroy a rival\'s Core and their nation falls.' },
 };
 
-const CARD_KEYS = ['Q', 'W', 'E', 'R', 'T', 'A', 'S', 'D', 'F', 'G', 'Z', 'X', 'C', 'V', 'B'];
