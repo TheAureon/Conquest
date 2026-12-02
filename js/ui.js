@@ -455,7 +455,7 @@ const UI = (() => {
       : g.mode === 'domination' ? { title: 'Destroy the rival Cores', how: 'Each capital is a Core with heavy armor. Declare war (F3) and pound an enemy capital to zero — that nation falls.' }
       : { title: 'Conquer your rivals', how: 'Declare war (F3), bombard an enemy city below 25% HP, then walk infantry in to capture it.' };
     return [
-      { title: 'Build a Barracks', how: `In the build bar (bottom right) open <b>Military</b>, click <b>Barracks</b>, then click near your city.`, done: own('barracks') },
+      { title: 'Build a Barracks', how: `In the build bar (bottom right) open <b>Military</b>, click <b>Barracks</b>, then click near your city. An Engineer will build it.`, done: own('barracks') },
       { title: 'Capture a village', how: 'Drag a box around your soldiers, then <b>click a grey village</b>. They take it by standing next to it.', done: p.cities >= 2 },
       { title: 'Mine Xenite', how: `Open <b>Economy</b> → <b>Extractor</b> and click a glowing purple crystal near your city. Farms add credits.`, done: own('extractor') },
       { title: 'Train 6 soldiers', how: `Open <b>Infantry</b> and click <b>Rifleman</b> a few times. They appear at your Barracks.`, done: army >= 6 },
@@ -660,7 +660,7 @@ const UI = (() => {
         slots[i] = {
           key, icon: Sprites.icon(type, p.color), title: def.name, label: SHORT[type] || def.name,
           desc: esc(def.desc) + extra + (def.weapon ? `<div class="tt-stats"><span>${ic('sword')}${def.weapon.dmg} dmg</span><span>${ic('range')}Range ${def.weapon.range}</span><span>${def.weapon.air && def.weapon.ground ? 'Ground + air' : def.weapon.air ? 'Air only' : 'Ground only'}</span></div>` : '') +
-            `<div class="tt-note">${def.line ? 'Click and drag to build a line.' : 'Click it, then click where to build. It builds itself — nearby Engineers make it faster.'}</div>`,
+            `<div class="tt-note">${def.line ? 'Click and drag to build a line.' : 'Click it, then click where to build. Your nearest free Engineer walks over and builds it — more Engineers build faster.'}</div>`,
           cost: def.cost, time: def.buildTime, locked, poor: !g.canAfford(me, def.cost), count: owned || '', owned: true,
           active: inp.mode === 'place' && inp.placeType === type,
           action: () => { if (locked) { flashHint(locked); Sound.play('error'); return; } inp.startPlacement(type); },
@@ -805,7 +805,7 @@ const UI = (() => {
         }).join('') + '</div>';
       const mine = sel.every((e) => e.owner === g.humanId);
       const engs = sel.filter((e) => e.def.builder).length;
-      const hint = !mine ? '' : engs === sel.length ? 'Engineers speed up construction and capture villages fast. Click a building site to help.'
+      const hint = !mine ? '' : engs === sel.length ? 'Engineers build everything and capture villages fast. Click a construction site to send them there.'
         : sel.some((e) => e.kind === 'building') ? 'Right-click the ground to set where new units gather.'
         : `Click the ground to move — they fight anything on the way · <kbd>Ctrl</kbd>+<kbd>1</kbd> saves this group`;
       if (hint) el.innerHTML += `<div class="sel-hint">${ic('info')}<span>${hint}</span></div>`;
@@ -976,7 +976,7 @@ const UI = (() => {
         ${card('credits', 'Earn resources', '<b class="c">Credits</b> come from your cities and from every peace treaty or alliance. <b class="x">Xenite</b> comes from Extractors built on purple crystals inside your borders.')}
         ${card('city', 'Grow your cities', 'Cities pay income and support your army. Click one and press <b>Grow</b> (<kbd>U</kbd>) — up to level 5. You can build anywhere near your cities and buildings.')}
         ${card('flag', 'Capture villages', 'Drag a box around your soldiers, then click a grey village. They capture it by standing next to it. Enemy cities must be bombarded below 25% HP first.')}
-        ${card('build', 'Build & train', 'Use the build bar at the bottom right. Click a building, then click where it goes — it builds itself (Engineers speed it up). Click a unit to train it at your nearest building.')}
+        ${card('build', 'Build & train', 'Use the build bar at the bottom right. Click a building, then click where it goes — your nearest free Engineer goes and builds it. Train more Engineers at a city to build faster. Click a unit to train it at your nearest building.')}
         ${card('diplomacy', 'Make friends — or enemies', 'Everyone starts Neutral. Offer Peace for trade income, form Alliances to win together, or declare War. Breaking a treaty angers everyone.')}
  ${card('build', 'Walls & defenses', 'In the Defense tab, drag to build <b>Walls</b>; <b>Gates</b> let only you and allies through. Turrets, Missile Defense and hidden Mines guard your borders. Buildings below half health burn until repaired.')}
         ${card('diplomacy', 'Ships & transports', 'Build a <b>Harbor</b> on the coast for boats. Builder Boats claim offshore oil. Select units and click a Transporter, Helicopter or Barge to board; press <kbd>G</kbd> to unload.')}

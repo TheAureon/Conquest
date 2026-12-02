@@ -32,7 +32,7 @@ Open `index.html` in a modern browser with WebGL. There's no build step, no inst
 - **Villages** (grey) are neutral. Walk ground units next to one to capture it. Engineers capture twice as fast.
 - **Enemy cities** must first be bombarded below 25% HP. Then infantry can walk in and capture them.
 - **Building (Mini Empires-style)**:
-  - Pick a building from the build bar (bottom right) and click where it goes. It builds itself, and nearby Engineers make it faster.
+  - Pick a building from the build bar (bottom right) and click where it goes. Your nearest free Engineer walks over and builds it (Builder Boats for things on water). Idle Engineers automatically pick up unfinished sites, and more Engineers build faster.
   - Outside Territory mode you can build anywhere near your cities and buildings; that area lights up while you place.
   - In Territory mode you build inside your hexagon borders.
 - **Training**: click a unit in the build bar and it's trained at your least-busy building that makes it.

@@ -45,6 +45,24 @@ let breached = false;
 for (let i = 0; i < 30 * 60; i++) { g.update(STEP); if (tank.breaching) breached = true; }
 ok(breached && ring.some(w => w.dead) && Math.hypot(tank.x - (bx + 0.5) * 32, tank.y - (by + 0.5) * 32) > 64, 'walled-in enemy tank shot its way out (walls destroyed: ' + ring.filter(w => w.dead).length + ', moved ' + Math.round(Math.hypot(tank.x - (bx + 0.5) * 32, tank.y - (by + 0.5) * 32)) + 'px, order ' + tank.order.type + ', breaching ' + tank.breaching + ', path ' + (tank.path ? tank.path.length : 'none') + ', dead ' + !!tank.dead + ', target ' + (tank.target ? tank.target.type : '-') + ')');
 if (!tank.dead) g.kill(tank, -1, null); run(g, 0.1);
+// builders: sites never build themselves; idle Engineers pick them up; no Engineers = can't place
+{
+  let site = null; for (let r = 2; r < 7 && !site; r++) for (const [c, rw] of HEX.ring(cap.col, cap.row, r)) if (g.canPlace(0, 'depot', c, rw)) { site = [c, rw]; break; }
+  const engList = g.units.filter((u) => u.owner === 0 && u.type === 'engineer');
+  for (const e of engList) { e.order = { type: 'hold' }; e.path = null; }
+  const rs = g.cmdBuild(0, [], 'depot', site[0], site[1]);
+  run(g, 8);
+  ok(rs.ok && rs.b.progress === 0, 'construction site does not build itself (progress ' + rs.b.progress.toFixed(2) + ')');
+  for (const e of engList) g.setIdle(e);
+  run(g, 30);
+  ok(rs.b.built, 'idle Engineers walked over and built it');
+  const saved = engList.map((e) => e);
+  for (const e of saved) { e.dead = true; } g.deadFlag = true; run(g, 0.1);
+  let s2 = null; for (let r = 2; r < 7 && !s2; r++) for (const [c, rw] of HEX.ring(cap.col, cap.row, r)) if (g.canPlace(0, 'farm', c, rw)) { s2 = [c, rw]; break; }
+  const rn = g.cmdBuild(0, [], 'farm', s2[0], s2[1]);
+  ok(!rn.ok && /Engineer/.test(rn.reason), 'cannot place without Engineers: ' + rn.reason);
+  for (const e of saved) { e.dead = false; g.units.push(e); g.entities.set(e.id, e); }
+}
 // burning
 let bspot = null; for (let r = 2; r < 7 && !bspot; r++) for (const [c, rw] of HEX.ring(cap.col, cap.row, r)) if (g.canPlace(0, 'barracks', c, rw)) { bspot = [c, rw]; break; }
 const bar = g.placeBuilding('barracks', 0, bspot[0], bspot[1], true); bar.hp = bar.maxHp * 0.45; run(g, 2);

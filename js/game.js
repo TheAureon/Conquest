@@ -556,18 +556,22 @@ class Game {
     if (!def || !this.techOk(pid, type)) return { ok: false, reason: `Requires ${TECHS[def.tech].name}` };
     if (!this.canPlace(pid, type, tx, ty)) return { ok: false, reason: this.placeReason(type) };
     if (!this.canAfford(pid, def.cost)) return { ok: false, reason: 'Not enough resources' };
+    const boat = UNITS.builderboat.builds.includes(type);
+    if (!this.units.some((u) => !u.dead && u.owner === pid && u.def.builder && u.def.builds.includes(type))) {
+      return { ok: false, reason: boat ? 'You need a Builder Boat for this — train one at a Harbor (Air & Sea tab)' : 'You need an Engineer to build — train one at a city (Infantry tab)' };
+    }
     this.pay(pid, def.cost);
     const b = this.placeBuilding(type, pid, tx, ty, false);
     let engs = this.ownedUnits(pid, ids).filter((u) => u.def.builder && u.def.builds.includes(type));
     if (!engs.length && ids.length === 0) engs = this.nearestBuilders(pid, type, b.x, b.y, def.size > 1 ? 2 : 1);
     for (const e of engs) this.assignBuild(e, b);
-    return { ok: true, b };
+    return { ok: true, b, waiting: engs.length === 0 };
   }
 
   // idle builders closest to a spot (used when the player builds from the build bar)
   nearestBuilders(pid, type, x, y, n) {
     const free = this.units.filter((u) => !u.dead && u.owner === pid && u.def.builder && u.def.builds.includes(type) &&
-      (u.order.type === 'idle' || u.order.type === 'move') && Math.hypot(u.x - x, u.y - y) < 35 * TILE);
+      (u.order.type === 'idle' || (u.order.type === 'move' && !u.aiTask)) && Math.hypot(u.x - x, u.y - y) < 40 * TILE);
     free.sort((a, c) => Math.hypot(a.x - x, a.y - y) - Math.hypot(c.x - x, c.y - y));
     return free.slice(0, n);
   }
@@ -1124,6 +1128,7 @@ class Game {
         this.doBuild(u, dt);
         break;
       default: { // idle
+        if (def.builder && !u.path && !u.pathPending) this.findWork(u, dt);
         if (w) this.acquire(u, w, def.sight * TILE, dt);
         if (u.target) {
           const leash = Math.hypot(u.x - o.ax, u.y - o.ay);
@@ -1138,6 +1143,20 @@ class Game {
       }
     }
     if (u.air) u.bob += dt;
+  }
+
+  // an idle builder walks over to the nearest unfinished construction site of its owner
+  findWork(u, dt) {
+    u.workT = (u.workT || 0) - dt;
+    if (u.workT > 0) return;
+    u.workT = 1 + this.rng() * 0.5;
+    let best = null, bd = 30 * TILE;
+    for (const b of this.buildings) {
+      if (b.dead || b.built || b.owner !== u.owner || !u.def.builds.includes(b.type)) continue;
+      const d = Math.hypot(b.x - u.x, b.y - u.y);
+      if (d < bd) { bd = d; best = b; }
+    }
+    if (best) this.assignBuild(u, best);
   }
 
   medicHeal(u, dt) {
@@ -1244,14 +1263,7 @@ class Game {
 
   // ------------------------------------------------------------------ buildings
   updateBuilding(b, dt) {
-    if (!b.built) {
-      // buildings slowly construct themselves; builders make it much faster
-      const bt = b.def.buildTime * 1.6;
-      b.progress += dt / bt;
-      b.hp = Math.min(b.maxHp, b.hp + b.maxHp * 0.9 * dt / bt);
-      if (b.progress >= 1) this.completeBuilding(b);
-      return;
-    }
+    if (!b.built) return; // construction sites only progress while a builder works on them
     const owner = b.owner;
     if (b.isCity) { this.updateCity(b, dt); if (owner < 0) return; }
     else {

@@ -219,6 +219,7 @@ class Input {
       if (!r.ok) { UI.flashHint(r.reason || 'Cannot build there'); Sound.play('error'); return; }
       Sound.play('build');
       if (r.n > 1) UI.flashHint(`Placed ${r.n} ${BUILDINGS[this.placeType].name}s`, 1.5);
+      else if (r.waiting) UI.flashHint('Construction site placed — it starts when an Engineer is free', 2.5);
       if (!shift) this.setMode(null);
     } else if (this.mode === 'repair') {
       const t = this.pickAt(sx, sy);
