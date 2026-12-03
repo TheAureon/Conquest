@@ -107,7 +107,7 @@ class Renderer {
     this.matBorder = this.patch(new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.95, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
     this.matSel = new THREE.MeshBasicMaterial({ color: '#5dff8a', transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide });
     this.matSelEnemy = new THREE.MeshBasicMaterial({ color: '#ff5d5d', transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide });
-    this.ringGeo = new THREE.RingGeometry(0.86, 1, 40); this.ringGeo.rotateX(-Math.PI / 2);
+    this.ringGeo = new THREE.RingGeometry(0.86, 1, 6, 1, Math.PI / 6); this.ringGeo.rotateX(-Math.PI / 2); // hexagonal rings match the hex map
     this.discGeo = new THREE.CircleGeometry(1, 24); this.discGeo.rotateX(-Math.PI / 2);
   }
 
@@ -1098,8 +1098,11 @@ class Renderer {
     const w = ctx.measureText(name).width + 14 + lvl * 7;
     const y = p.y - 6;
     ctx.fillStyle = 'rgba(8,12,18,0.78)';
-    ctx.beginPath(); ctx.roundRect ? ctx.roundRect(p.x - w / 2, y - fs - 2, w, fs + 6, 4) : ctx.rect(p.x - w / 2, y - fs - 2, w, fs + 6); ctx.fill();
-    ctx.fillStyle = color; ctx.fillRect(p.x - w / 2, y - fs - 2, 3, fs + 6);
+    { // chamfered label plate (cut top-right and bottom-left corners)
+      const lx = p.x - w / 2, ly = y - fs - 2, lh = fs + 6, cc = 5;
+      ctx.beginPath(); ctx.moveTo(lx, ly); ctx.lineTo(lx + w - cc, ly); ctx.lineTo(lx + w, ly + cc); ctx.lineTo(lx + w, ly + lh); ctx.lineTo(lx + cc, ly + lh); ctx.lineTo(lx, ly + lh - cc); ctx.closePath(); ctx.fill();
+    }
+    ctx.fillStyle = color; ctx.fillRect(p.x - w / 2, y - fs - 2, 3, fs + 1);
     ctx.fillStyle = '#eef3f8'; ctx.textAlign = 'left';
     ctx.fillText(name, p.x - w / 2 + 7, y);
     for (let i = 0; i < lvl; i++) { ctx.fillStyle = color; ctx.fillRect(p.x + w / 2 - 6 - (lvl - i) * 7 + 3, y - fs * 0.6, 5, 5); }

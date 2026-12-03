@@ -966,7 +966,8 @@ const UI = (() => {
       ${tog('s-bars', 'Always show health bars', settings.alwaysBars, 'Otherwise only damaged or selected units show them')}
       ${tog('s-guide', 'Show "Next steps" guide', settings.showGuide, 'Beginner checklist in the top-left corner')}
       <div class="row-btns"><button class="btn primary" id="s-done">Done</button></div>`, null, inGame);
-    const bind = (id, key) => { const el = $('#' + id); el.oninput = () => { settings[key] = +el.value; $('#' + id + '-v').textContent = Math.round(el.value * 100) + '%'; saveSettings(); }; };
+    const fill = (el) => el.style.setProperty('--fill', ((el.value - el.min) / (el.max - el.min) * 100) + '%');
+    const bind = (id, key) => { const el = $('#' + id); fill(el); el.oninput = () => { fill(el); settings[key] = +el.value; $('#' + id + '-v').textContent = Math.round(el.value * 100) + '%'; saveSettings(); }; };
     bind('s-master', 'master'); bind('s-sfx', 'sfx'); bind('s-ui', 'ui'); bind('s-scroll', 'scrollSpeed');
     $('#s-edge').onchange = (e) => { settings.edgeScroll = e.target.checked; saveSettings(); };
     $('#s-left').onchange = (e) => { settings.leftCommand = e.target.checked; saveSettings(); };
@@ -1027,7 +1028,7 @@ const UI = (() => {
       const idle = labs.filter((l) => !l.research).length;
       let html = `<h2>${ic('research')} Research <span class="mh-sub">${labs.length ? `${labs.length} lab${labs.length > 1 ? 's' : ''} · <b class="${idle ? 'good' : ''}">${idle} free</b>` : '<b class="bad">No Research Lab</b>'} · <span class="c">${ic('credits')}<span id="r-cr"></span></span> <span class="x">${ic('xenite')}<span id="r-xn"></span></span></span>${closeBtn('r-close')}</h2>`;
       html += labs.length ? '<p class="mh-help">Click a technology to research it in a free lab. Each tier needs the one before it.</p>'
-        : `<p class="mh-help warnbox">${ic('warn')}Select an Engineer and press <kbd>R</kbd> to build a Research Lab first.</p>`;
+        : `<p class="mh-help warnbox">${ic('warn')}Build a Research Lab first: open <b>Economy</b> in the build bar and place one near a city.</p>`;
       html += '<div class="tech-tree">';
       for (let tier = 1; tier <= 4; tier++) {
         html += `<div class="tier"><h4>Tier ${tier}</h4>`;
