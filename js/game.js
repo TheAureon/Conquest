@@ -63,7 +63,7 @@ class Game {
       techs: new Set(), researching: new Set(), alive: true, capitalId: 0, cities: 0,
       incomeC: 0, incomeX: 0, incomeMult: pc.type === 'human' ? 1 : AI_DIFF[pc.difficulty || 'normal'].income,
       orbitalReady: 0, terr: 0, holdTime: 0, power: 0, eliminatedAt: 0,
-      stats: { kills: 0, losses: 0, captured: 0, built: 0, earnedC: 0, earnedX: 0, peakTerr: 0, peakCities: 0, dmg: 0 },
+      stats: { kills: 0, losses: 0, captured: 0, built: 0, earnedC: 0, earnedX: 0, peakTerr: 0, peakCities: 0, dmg: 0, researched: 0, orbitals: 0, alliances: 0, peaces: 0, maxLevel: 1, citiesLost: 0, trained: {} },
     }));
     this.humanId = this.players.findIndex((p) => p.isHuman);
     this.humanDefeated = false;
@@ -747,7 +747,7 @@ class Game {
   cmdOrbital(pid, x, y) {
     const p = this.players[pid];
     if (!this.has(pid, 'orbital') || this.time < p.orbitalReady) return false;
-    p.orbitalReady = this.time + ORBITAL.cooldown;
+    p.orbitalReady = this.time + ORBITAL.cooldown; p.stats.orbitals++;
     this.strikes.push({ x, y, owner: pid, t: ORBITAL.delay });
     this.emit({ t: 'fx', fx: 'orbitalWarn', x, y, dur: ORBITAL.delay });
     this.emit({ t: 'sound', s: 'orbital', x, y });
@@ -1347,7 +1347,8 @@ class Game {
       } else return; // nowhere to place: refund silently
     }
     const u = this.spawnUnit(type, b.owner, x, y);
-    this.players[b.owner].stats.unitsBuilt = (this.players[b.owner].stats.unitsBuilt || 0) + 1;
+    const st = this.players[b.owner].stats;
+    st.unitsBuilt = (st.unitsBuilt || 0) + 1; st.trained[type] = (st.trained[type] || 0) + 1;
     if (b.rally) {
       u.order = { type: def.weapon ? 'amove' : 'move', tx: b.rally.x, ty: b.rally.y };
       this.requestPath(u, b.rally.x, b.rally.y);
@@ -1374,7 +1375,7 @@ class Game {
 
   completeTech(pid, key) {
     const p = this.players[pid];
-    p.techs.add(key); p.researching.delete(key);
+    p.techs.add(key); p.researching.delete(key); p.stats.researched++;
     if (key === 'fortify') {
       for (const b of this.buildings) if (!b.dead && b.owner === pid) { b.maxHp *= 1.4; b.hp *= 1.4; }
     }
@@ -1394,6 +1395,7 @@ class Game {
       if (c.upgrade.t <= 0) {
         c.upgrade = null;
         c.level++;
+        if (c.owner >= 0) this.players[c.owner].stats.maxLevel = Math.max(this.players[c.owner].stats.maxLevel, c.level);
         const old = c.maxHp; c.maxHp = this.cityMaxHp(c); c.hp += c.maxHp - old;
         this.terrDirty = true; this.ecoT = 0;
         if (c.owner === this.humanId) { this.note(c.owner, `${c.name} grew to level ${c.level}!`, 'good', { x: c.x, y: c.y }); this.emit({ t: 'sound', s: 'complete' }); }
@@ -1436,6 +1438,7 @@ class Game {
       for (const q of c.queue) { po.popQueued -= UNITS[q.type].pop; }
       c.level = Math.max(1, c.level - 1);
       c.capital = false;
+      po.stats.citiesLost++;
       this.dip.onCityCaptured(newOwner, old);
     }
     c.queue = []; c.upgrade = null; c.rally = null; c.target = null;

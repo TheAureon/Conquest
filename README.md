@@ -92,6 +92,15 @@ There are five handmade maps, plus a procedural generator with four sizes (80–
 
 The procedural terrain styles are Continents, Lakes, Highlands and Islands.
 
+## Career progression
+
+Progress carries over between matches (saved in your browser). Nothing here changes a match while you play it.
+
+- **XP & levels** — every finished match (win, loss or surrender) earns XP: participation, victory, time in command, enemies destroyed, cities captured and technologies, multiplied by AI difficulty and the number of nations. Surrendering halves it. Quitting a match from the pause menu earns nothing. 50 levels with military ranks from *Recruit* to *Supreme Commander*.
+- **Content unlocks** — new players start with Conquest and Territory, Random and Crossroads maps, Easy/Normal AI and small/medium maps. Fog of War (lv 2), Hard AI (lv 3), Domination (lv 4), The Ring and large maps (lv 5), Brutal AI (lv 7), huge maps (lv 9)... *Settings → Unlock all modes, maps & AI levels* skips the requirements.
+- **Achievements** — 36 challenges (win on Brutal, win without losing a city, rule 15 cities, research everything...) that give bonus XP, titles and emblems.
+- **Cosmetics** — emblems, titles, interface colour themes and extra nation colours, chosen in **Career → Rewards**.
+
 ## Controls
 
 | Input | Action |
@@ -129,6 +138,7 @@ js/models.js      low-poly 3D models built from merged primitives
 js/render3d.js    WebGL renderer: terrain, water, props, units, particles, fog shader, overlay labels, minimap
 js/sprites.js     2D vector icons for the command card and panels
 js/sound.js       WebAudio-synthesized sound effects
+js/progress.js    career progression: XP, levels, achievements, unlocks (localStorage)
 js/ui.js          menus, HUD, command card, panels
 js/input.js       mouse/keyboard handling
 js/main.js        boot and main loop

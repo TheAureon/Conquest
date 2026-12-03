@@ -97,6 +97,7 @@ class Diplomacy {
   makePeace(a, b) {
     const prev = this.get(a, b);
     this.set(a, b, 'peace');
+    this.g.players[a].stats.peaces++; this.g.players[b].stats.peaces++;
     this.addOp(a, b, 10); this.addOp(b, a, 10);
     this.g.note(-1, `${this.name(a)} and ${this.name(b)} signed a peace treaty.`, 'good', null, true);
     this.g.emit({ t: 'sound', s: 'peace' });
@@ -105,6 +106,7 @@ class Diplomacy {
 
   makeAlliance(a, b) {
     this.set(a, b, 'alliance');
+    this.g.players[a].stats.alliances++; this.g.players[b].stats.alliances++;
     this.addOp(a, b, 15); this.addOp(b, a, 15);
     this.g.note(-1, `${this.name(a)} and ${this.name(b)} formed an alliance!`, 'good', null, true);
     this.g.emit({ t: 'sound', s: 'peace' });

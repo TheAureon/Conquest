@@ -101,6 +101,7 @@ const UI = (() => {
 
   function init(app) {
     App = app;
+    Progress.load();
     loadSettings();
     injectIcons();
     document.body.addEventListener('click', (e) => { if (e.target.closest('button')) Sound.play('click'); });
@@ -113,6 +114,7 @@ const UI = (() => {
       if (a === 'quick') quickBattle();
       if (a === 'help') openHelp();
       if (a === 'settings') openSettings();
+      if (a === 'career') openCareer();
     });
     $('#setup').addEventListener('click', (e) => {
       const act = e.target.closest('[data-act]');
@@ -181,6 +183,7 @@ const UI = (() => {
   function showScreen(id) {
     for (const s of ['menu', 'setup']) $('#' + s).classList.toggle('hidden', s !== id);
     $('#hud').classList.toggle('hidden', id !== 'hud');
+    if (id === 'menu') renderBadge();
     hideTip();
   }
 
@@ -227,12 +230,12 @@ const UI = (() => {
     const MODE_ICON = { conquest: 'flag', territory: 'land', fog: 'eye', domination: 'target' };
     const mc = $('#mode-cards');
     mc.innerHTML = Object.entries(MODES).map(([k, m]) => `<div class="card mode-card" data-mode="${k}"><div class="card-ic">${ic(MODE_ICON[k])}</div><b>${m.name}</b><small>${m.desc}</small></div>`).join('');
-    mc.addEventListener('click', (e) => { const c = e.target.closest('[data-mode]'); if (c) { setup.mode = c.dataset.mode; renderSetup(); } });
+    mc.addEventListener('click', (e) => { const c = e.target.closest('[data-mode]'); if (c && lockedPick('mode', c.dataset.mode)) { setup.mode = c.dataset.mode; renderSetup(); } });
     const maps = [['random', 'Random Map', 'Generated fresh every game. Pick size and terrain below.', '2–8 players']]
       .concat(Object.entries(MapGen.PRESETS).map(([k, p]) => [k, p.name, p.desc, `${p.players} players · ${p.size}`]));
     const mp = $('#map-cards');
     mp.innerHTML = maps.map(([k, n, d, tag]) => `<div class="card map-card" data-map="${k}"><div class="thumb"><img alt=""></div><div><b>${n}</b><span class="tag">${tag}</span><small>${d}</small></div></div>`).join('');
-    mp.addEventListener('click', (e) => { const c = e.target.closest('[data-map]'); if (c) { setup.map = c.dataset.map; renderSetup(); } });
+    mp.addEventListener('click', (e) => { const c = e.target.closest('[data-map]'); if (c && lockedPick('map', c.dataset.map)) { setup.map = c.dataset.map; renderSetup(); } });
     for (const id of ['#opt-size', '#opt-style', '#opt-villages']) $(id).addEventListener('change', () => renderSetup());
     $('#opt-seed').addEventListener('change', () => renderSetup());
     // preset previews are drawn lazily so the menu opens instantly
@@ -248,12 +251,13 @@ const UI = (() => {
       const r = e.target.closest('.slot'); if (!r) return;
       const i = +r.dataset.i;
       if (e.target.tagName === 'SELECT') setup.slots[i].type = e.target.value;
-      if (e.target.tagName === 'INPUT') setup.slots[i].name = e.target.value.slice(0, 24) || setup.slots[i].name;
+      if (e.target.tagName === 'INPUT') { setup.slots[i].name = e.target.value.slice(0, 24) || setup.slots[i].name; if (i === 0) Progress.setName(setup.slots[0].name); }
       renderSetup();
     });
     $('#slots').addEventListener('click', (e) => {
       const sw = e.target.closest('.swatch'); if (!sw) return;
       const i = +sw.closest('.slot').dataset.i;
+      if (i === 0) { cycleMyColor(); renderSetup(); return; }
       const used = new Set(setup.slots.map((s) => s.color));
       let k = PLAYER_COLORS.indexOf(setup.slots[i].color);
       for (let n = 0; n < 8; n++) { k = (k + 1) % 8; if (!used.has(PLAYER_COLORS[k])) break; }
@@ -267,6 +271,7 @@ const UI = (() => {
   function maxPlayers() { return setup.map === 'random' ? 8 : MapGen.PRESETS[setup.map].players; }
 
   function renderSetup() {
+    applySetupLocks();
     document.querySelectorAll('#mode-cards .card').forEach((c) => c.classList.toggle('sel', c.dataset.mode === setup.mode));
     document.querySelectorAll('#map-cards .card').forEach((c) => c.classList.toggle('sel', c.dataset.map === setup.map));
     $('#random-opts').classList.toggle('hidden', setup.map !== 'random');
@@ -279,7 +284,7 @@ const UI = (() => {
       const closed = s.type === 'closed';
       if (!closed) open++;
       const sel = i === 0 ? '<select disabled><option>You</option></select>'
-        : `<select class="diff-${s.type}" ${avail ? '' : 'disabled'}>${['closed', 'easy', 'normal', 'hard', 'brutal'].map((t) => `<option value="${t}" ${s.type === t ? 'selected' : ''}>${t === 'closed' ? (avail ? 'Empty slot' : 'Map is full') : 'AI · ' + AI_DIFF[t].label}</option>`).join('')}</select>`;
+        : `<select class="diff-${s.type}" ${avail ? '' : 'disabled'}>${['closed', 'easy', 'normal', 'hard', 'brutal'].map((t) => { const lk = t !== 'closed' && !Progress.isUnlocked('diff', t); return `<option value="${t}" ${s.type === t ? 'selected' : ''} ${lk ? 'disabled' : ''}>${t === 'closed' ? (avail ? 'Empty slot' : 'Map is full') : 'AI · ' + AI_DIFF[t].label + (lk ? ' · ' + Progress.lockText('diff', t).replace('Reach level', 'Lv') : '')}</option>`; }).join('')}</select>`;
       return `<div class="slot ${closed ? 'closed' : ''} ${i === 0 ? 'you' : ''}" data-i="${i}"><div class="swatch" style="background:${s.color}" data-tip="Click to change color"></div><input type="text" value="${esc(s.name)}" ${closed ? 'disabled' : ''}>${sel}</div>`;
     }).join('');
     $('#slot-count').textContent = `${open} of ${max}`;
@@ -292,7 +297,7 @@ const UI = (() => {
     $('#setup-summary').innerHTML = `${ic('flag')} <b>${MODES[setup.mode].name}</b> on <b>${setup.map === 'random' ? 'a random ' + $('#opt-size').value + ' map' : MapGen.PRESETS[setup.map].name}</b> with <b>${open}</b> nations`;
   }
 
-  function showSetup() { renderSetup(); showScreen('setup'); }
+  function showSetup() { syncProfileToSetup(); renderSetup(); showScreen('setup'); }
 
   function hashSeed(s) {
     if (!s) return (Math.random() * 1e9) >>> 0;
@@ -319,12 +324,14 @@ const UI = (() => {
 
   function quickBattle() {
     const names = Util.rng(Date.now() & 0xffff).shuffle(FACTION_NAMES.slice());
+    const P = Progress.profile, mine = P.cosmetics.color || PLAYER_COLORS[0];
+    const cols = PLAYER_COLORS.filter((c) => c !== mine);
     App.startGame({
       mode: 'conquest', map: { kind: 'random', size: 'medium', style: 'continents', villages: 'normal' },
-      players: [{ name: 'Player', color: PLAYER_COLORS[0], type: 'human' },
-        { name: names[0], color: PLAYER_COLORS[1], type: 'ai', difficulty: 'normal' },
-        { name: names[1], color: PLAYER_COLORS[2], type: 'ai', difficulty: 'normal' },
-        { name: names[2], color: PLAYER_COLORS[3], type: 'ai', difficulty: 'easy' }],
+      players: [{ name: P.name, color: mine, type: 'human' },
+        { name: names[0], color: cols[0], type: 'ai', difficulty: 'normal' },
+        { name: names[1], color: cols[1], type: 'ai', difficulty: 'normal' },
+        { name: names[2], color: cols[2], type: 'ai', difficulty: 'easy' }],
       startRes: 'normal', dipStart: 'neutral', alliances: true, peaceTime: 120, territoryGoal: 50, seed: (Math.random() * 1e9) >>> 0,
     });
   }
@@ -421,7 +428,7 @@ const UI = (() => {
           <span class="sb-color" style="background:${p.color}"></span>
           <span class="sb-name">${esc(p.name)}${p.isHuman ? '' : `<em>${AI_DIFF[p.difficulty].label}</em>`}</span>
           <span class="sb-val">${terr ? '' : ic('city')}${val}</span>
-          <span class="rel ${r}">${ic(REL_IC[r])}${p.alive ? (r === 'self' ? 'You' : REL_LABEL[r]) : 'Out'}</span></div>`;
+          <span class="rel ${r}">${ic(r === 'self' ? Progress.emblem() : REL_IC[r])}${p.alive ? (r === 'self' ? 'You' : REL_LABEL[r]) : 'Out'}</span></div>`;
         if (terr && p.alive) html += `<div class="sb-bar"><i style="width:${Math.min(100, p.terr / goal * 100)}%;background:${p.color}"></i></div>`;
       }
       html += '</div>';
@@ -535,9 +542,11 @@ const UI = (() => {
       if (e.pos && (e.kind === 'bad' || e.kind === 'warn')) App.renderer.ping(e.pos.x, e.pos.y);
       App.lastAlert = e.pos || App.lastAlert;
     } else if (e.t === 'gameover') {
+      recordCareer(g);
       setTimeout(() => openEnd(e), 600);
       Sound.play(e.humanWon ? 'victory' : 'defeat');
     } else if (e.t === 'humanDefeated') {
+      recordCareer(g);
       if (!g.over) setTimeout(() => openDefeated(), 600);
       Sound.play('defeat');
     } else if (e.t === 'diplo') {
@@ -946,7 +955,7 @@ const UI = (() => {
     $('#p-help').onclick = () => { closeModal(); openHelp(true); };
     const g = App.game;
     $('#p-surrender').disabled = !g || g.humanDefeated || g.over;
-    $('#p-surrender').onclick = () => confirm('Surrender? Your cities will become neutral villages.', () => App.game.surrender(App.game.humanId), 'Surrender');
+    $('#p-surrender').onclick = () => confirm('Surrender? Your cities will become neutral villages.', () => { App.game.humanSurrendered = true; App.game.surrender(App.game.humanId); }, 'Surrender');
     $('#p-quit').onclick = () => confirm('Quit to the main menu? This game will be lost.', () => App.toMenu(), 'Quit');
   }
 
@@ -965,6 +974,9 @@ const UI = (() => {
       ${tog('s-shadows', 'Shadows', settings.shadows !== false, 'Turn off for better performance')}
       ${tog('s-bars', 'Always show health bars', settings.alwaysBars, 'Otherwise only damaged or selected units show them')}
       ${tog('s-guide', 'Show "Next steps" guide', settings.showGuide, 'Beginner checklist in the top-left corner')}
+      <h3 class="sect">Career</h3>
+      ${tog('s-unlock', 'Unlock all modes, maps & AI levels', Progress.profile.unlockAll, 'Skip the level requirements. Cosmetics still have to be earned; XP still counts.')}
+      <div class="settings-row toggle"><span>Reset career<small>Start over at level 1: clears XP, stats, achievements and unlocks.</small></span><button class="btn small danger" id="s-reset">Reset</button></div>
       <div class="row-btns"><button class="btn primary" id="s-done">Done</button></div>`, null, inGame);
     const fill = (el) => el.style.setProperty('--fill', ((el.value - el.min) / (el.max - el.min) * 100) + '%');
     const bind = (id, key) => { const el = $('#' + id); fill(el); el.oninput = () => { fill(el); settings[key] = +el.value; $('#' + id + '-v').textContent = Math.round(el.value * 100) + '%'; saveSettings(); }; };
@@ -974,6 +986,8 @@ const UI = (() => {
     $('#s-bars').onchange = (e) => { settings.alwaysBars = e.target.checked; saveSettings(); };
     $('#s-shadows').onchange = (e) => { settings.shadows = e.target.checked; saveSettings(); };
     $('#s-guide').onchange = (e) => { settings.showGuide = e.target.checked; saveSettings(); guideSig = ''; };
+    $('#s-unlock').onchange = (e) => { Progress.profile.unlockAll = e.target.checked; Progress.save(); };
+    $('#s-reset').onclick = () => confirm('Reset your whole career? Level, XP, stats, achievements and unlocks will be lost.', () => { Progress.reset(); renderBadge(); flashHint('Career reset.'); }, 'Reset');
     $('#s-done').onclick = closeModal; $('#s-x').onclick = closeModal;
   }
 
@@ -1167,22 +1181,208 @@ const UI = (() => {
     const names = e.winners.map((id) => g.players[id].name).join(', ');
     const reason = { conquest: 'by conquest', alliance: 'as an alliance', territory: 'by holding the land' }[e.reason] || '';
     openModal('end', `<div class="end-title ${win ? 'win' : 'lose'}">${win ? 'VICTORY' : 'DEFEAT'}</div>
-      <div class="end-sub">${esc(names)} won ${reason} after ${Util.fmtTime(g.time)}.</div>${statsTable()}
-      <div class="row-btns"><button class="btn" id="e-watch">Keep Watching</button><button class="btn primary" id="e-menu">Main Menu</button></div>`, null, true);
-    $('#e-watch').onclick = closeModal;
-    $('#e-menu').onclick = () => App.toMenu();
+      <div class="end-sub">${esc(names)} won ${reason} after ${Util.fmtTime(g.time)}.</div>${reportHtml(g)}${statsTable()}
+      <div class="row-btns"><button class="btn" id="e-career">${ic('star')}Career</button><span class="spacer"></span><button class="btn" id="e-watch">Keep Watching</button><button class="btn primary" id="e-menu">Main Menu</button></div>`, null, true);
+    endButtons();
   }
 
   function openDefeated() {
     if (modalKind === 'end') return;
-    openModal('end', `<div class="end-title lose">DEFEATED</div><div class="end-sub">Your nation has fallen. You can keep watching with full vision.</div>${statsTable()}
-      <div class="row-btns"><button class="btn" id="e-watch">Spectate</button><button class="btn primary" id="e-menu">Main Menu</button></div>`, null, true);
+    const g = App.game;
+    openModal('end', `<div class="end-title lose">${g.humanSurrendered ? 'SURRENDERED' : 'DEFEATED'}</div><div class="end-sub">Your nation has fallen. You can keep watching with full vision.</div>${reportHtml(g)}${statsTable()}
+      <div class="row-btns"><button class="btn" id="e-career">${ic('star')}Career</button><span class="spacer"></span><button class="btn" id="e-watch">Spectate</button><button class="btn primary" id="e-menu">Main Menu</button></div>`, null, true);
+    endButtons();
+  }
+
+  function endButtons() {
     $('#e-watch').onclick = closeModal;
     $('#e-menu').onclick = () => App.toMenu();
+    $('#e-career').onclick = () => openCareer('overview', true);
+    // animate the XP bar from where it was to where it is now
+    const bar = $('#modal-box .xp-level .xpbar i');
+    if (bar) requestAnimationFrame(() => setTimeout(() => { bar.style.width = bar.dataset.to; }, 120));
+  }
+
+  // ================================================================ career / progression
+  function recordCareer(g) {
+    if (!g || g.humanId < 0 || g.progressReport) return;
+    g.progressReport = Progress.recordMatch(g, g.humanSurrendered);
+  }
+
+  function xpBar(frac, to) {
+    return `<div class="xpbar"><i style="width:${(frac * 100).toFixed(1)}%" ${to !== undefined ? `data-to="${(to * 100).toFixed(1)}%"` : ''}></i></div>`;
+  }
+
+  // XP gained, level progress, achievements and unlocks — shown once at the end of a match
+  function reportHtml(g) {
+    const r = g.progressReport;
+    if (!r || g.reportShown) return '';
+    g.reportShown = true;
+    const achXp = r.earned.reduce((a, x) => a + x.xp, 0);
+    const lpBefore = Progress.levelProgress(r.xpBefore), lp = Progress.levelProgress();
+    const up = r.after > r.before;
+    let h = '<div class="xp-report"><div class="xp-lines">';
+    for (const [label, v] of r.xb.lines) h += `<div><span>${esc(label)}</span><b>+${v}</b></div>`;
+    h += `<div class="xp-mult"><span>${r.m.surrendered ? 'Difficulty bonus, halved for surrendering' : 'Difficulty &amp; nations bonus'}</span><b>×${r.xb.mult.toFixed(2)}</b></div>`;
+    if (achXp) h += `<div><span>Achievements (${r.earned.length})</span><b>+${achXp}</b></div>`;
+    h += `<div class="xp-total"><span>Experience earned</span><b>+${Util.fmt(r.xpGained)} XP</b></div></div>`;
+    h += `<div class="xp-level"><div class="emb big">${ic(Progress.emblem())}<span>${lp.level}</span></div><div class="xpl-main">
+      <div class="xpl-rank">${up ? `<em class="lvup">LEVEL UP</em> ` : ''}Level ${lp.level} · ${Progress.rankOf(lp.level)}</div>
+      ${xpBar(up ? 0 : lpBefore.frac, lp.frac)}<small>${lp.need ? `${Util.fmt(lp.into)} / ${Util.fmt(lp.need)} XP to level ${lp.level + 1}` : 'Maximum level reached'}</small>`;
+    if (r.earned.length) h += `<div class="xpl-chips">${r.earned.map((a) => `<span class="ach-chip" data-tip="${esc(a.desc)}">${ic('star')}${esc(a.name)}</span>`).join('')}</div>`;
+    if (r.newUnlocks.length) h += `<div class="xpl-chips">${r.newUnlocks.map((u) => `<span class="unl-chip">${ic('check')}Unlocked: ${esc(u.label)}</span>`).join('')}</div>`;
+    h += '</div></div></div>';
+    return h;
+  }
+
+  function renderBadge() {
+    const el = $('#profile-badge');
+    if (!el) return;
+    const P = Progress.profile, lp = Progress.levelProgress(), t = Progress.title();
+    el.innerHTML = `<div class="emb">${ic(Progress.emblem())}<span>${lp.level}</span></div><div class="pb-main"><b>${esc(P.name)}</b>
+      <small>${Progress.rankOf(lp.level)}${t ? ' · <i>' + esc(t) + '</i>' : ''}</small>${xpBar(lp.frac)}
+      <small class="pb-xp">${lp.need ? `${Util.fmt(lp.into)} / ${Util.fmt(lp.need)} XP` : 'Max level'}</small></div>`;
+  }
+
+  // setup screen: lock what the player hasn't unlocked yet
+  function lockedPick(kind, id) {
+    if (Progress.isUnlocked(kind, id)) return true;
+    flashHint(`${Progress.unlockLabel(kind, id)} — ${Progress.lockText(kind, id).toLowerCase()} to unlock. Earn XP by finishing matches.`, 3.5);
+    Sound.play('error');
+    return false;
+  }
+  function applySetupLocks() {
+    if (!Progress.isUnlocked('mode', setup.mode)) setup.mode = 'conquest';
+    if (!Progress.isUnlocked('map', setup.map)) setup.map = 'random';
+    for (const [sel, kind, attr] of [['#mode-cards .card', 'mode', 'mode'], ['#map-cards .card', 'map', 'map']]) {
+      document.querySelectorAll(sel).forEach((c) => {
+        const id = c.dataset[attr], lk = !Progress.isUnlocked(kind, id);
+        c.classList.toggle('locked', lk);
+        if (lk) c.dataset.lock = Progress.lockText(kind, id).replace('Reach level', 'LV'); else delete c.dataset.lock;
+      });
+    }
+    const size = $('#opt-size');
+    for (const o of size.options) {
+      o.dataset.base = o.dataset.base || o.textContent;
+      const lk = !Progress.isUnlocked('size', o.value);
+      o.disabled = lk; o.textContent = o.dataset.base + (lk ? ' · ' + Progress.lockText('size', o.value).replace('Reach level', 'Lv') : '');
+    }
+    if (size.selectedOptions[0] && size.selectedOptions[0].disabled) size.value = 'medium';
+    for (const sl of setup.slots) if (sl.type !== 'closed' && sl.type !== 'human' && !Progress.isUnlocked('diff', sl.type)) sl.type = 'normal';
+  }
+  function syncProfileToSetup() {
+    const P = Progress.profile, s0 = setup.slots[0];
+    s0.name = P.name;
+    const want = P.cosmetics.color || PLAYER_COLORS[0];
+    if (want !== s0.color && Progress.nationColors().includes(want)) {
+      const other = setup.slots.find((s, i) => i > 0 && s.color === want);
+      if (other) other.color = PLAYER_COLORS.includes(s0.color) ? s0.color : PLAYER_COLORS.find((c) => !setup.slots.some((s) => s.color === c)) || s0.color;
+      s0.color = want;
+    }
+  }
+  function cycleMyColor() {
+    const s0 = setup.slots[0], opts = Progress.nationColors();
+    const taken = new Set(setup.slots.slice(1).map((s) => s.color));
+    let k = opts.indexOf(s0.color);
+    for (let n = 0; n < opts.length; n++) { k = (k + 1) % opts.length; if (!taken.has(opts[k])) break; }
+    const prev = s0.color;
+    s0.color = opts[k];
+    // a standard colour that the player gave up becomes free for the AI again; nothing to do since AIs keep their own
+    void prev;
+    Progress.profile.cosmetics.color = s0.color; Progress.save();
+  }
+
+  // career window: overview, achievements, rewards & customisation
+  let careerTab = 'overview';
+  function openCareer(tabId, fromEnd) {
+    careerTab = tabId || careerTab;
+    const P = Progress.profile, lp = Progress.levelProgress(), st = P.stats;
+    const doneN = Progress.ACH.filter((a) => P.ach[a.id]).length;
+    const tabs = [['overview', 'Overview'], ['achievements', `Achievements ${doneN}/${Progress.ACH.length}`], ['rewards', 'Rewards']];
+    let h = `<h2>${ic('star')} Career ${closeBtn('cr-close')}</h2>
+      <div class="cr-head"><div class="emb huge">${ic(Progress.emblem())}<span>${lp.level}</span></div><div class="cr-id">
+        <input type="text" id="cr-name" value="${esc(P.name)}" maxlength="24" data-tip="Your commander name">
+        <div class="cr-rank">${Progress.rankOf(lp.level)}${Progress.title() ? ` · <i>${esc(Progress.title())}</i>` : ''}</div>
+        ${xpBar(lp.frac)}<small>${lp.need ? `Level ${lp.level} · ${Util.fmt(lp.into)} / ${Util.fmt(lp.need)} XP to level ${lp.level + 1}` : 'Maximum level'} · ${Util.fmt(P.xp)} XP total</small></div>
+        <div class="cr-next">${nextUnlockHtml(lp.level)}</div></div>
+      <div class="cr-tabs">${tabs.map(([k, l]) => `<button class="btab ${careerTab === k ? 'on' : ''}" data-ctab="${k}">${l}</button>`).join('')}</div>`;
+    if (careerTab === 'overview') {
+      const rate = st.matches ? Math.round(st.wins / st.matches * 100) + '%' : '—';
+      const hrs = st.playTime / 3600;
+      const stat = (icon, label, v) => `<div class="cr-stat">${ic(icon)}<b>${v}</b><small>${label}</small></div>`;
+      h += `<div class="cr-stats">${stat('flag', 'Matches', st.matches)}${stat('star', 'Victories', st.wins)}${stat('target', 'Win rate', rate)}${stat('bolt', 'Best streak', st.bestStreak)}
+        ${stat('sword', 'Enemies destroyed', Util.fmt(st.kills))}${stat('city', 'Cities captured', st.captured)}${stat('research', 'Technologies', st.researched)}${stat('clock', 'Time in command', hrs >= 1 ? hrs.toFixed(1) + ' h' : Math.round(st.playTime / 60) + ' min')}</div>`;
+      h += '<h3 class="sect">Recent matches</h3>';
+      if (!P.history.length) h += '<p class="muted">No matches yet — finish a match (win, lose or surrender) to earn XP.</p>';
+      else {
+        h += '<table class="stats-table"><tr><th>Mode</th><th>Result</th><th>Length</th><th>Nations</th><th>Kills</th><th>Captured</th><th>XP</th></tr>';
+        for (const m of P.history) h += `<tr><td>${MODES[m.mode] ? MODES[m.mode].name : m.mode}</td><td>${m.won ? '<span class="good">Victory</span>' : m.surrendered ? '<span class="muted">Surrendered</span>' : '<span class="bad">Defeat</span>'}</td><td>${Util.fmtTime(m.time)}</td><td>${m.nations}</td><td>${m.kills}</td><td>${m.captured}</td><td class="c">+${Util.fmt(m.xp)}</td></tr>`;
+        h += '</table>';
+      }
+    } else if (careerTab === 'achievements') {
+      h += '<div class="ach-grid">';
+      for (const a of Progress.ACH) {
+        const done = !!P.ach[a.id];
+        let prog = '';
+        if (!done && a.prog) { const [v, n] = a.prog(st); prog = `${xpBar(Math.min(1, v / n))}<small>${Math.min(v, n)} / ${n}</small>`; }
+        const rew = [a.xp ? `+${a.xp} XP` : '', a.title ? `Title “${a.title}”` : '', a.emblem ? `${Progress.EMBLEM_LABEL[a.emblem] || a.emblem} emblem` : ''].filter(Boolean).join(' · ');
+        h += `<div class="ach ${done ? 'done' : ''}"><div class="ach-ic">${ic(done ? 'check' : 'star')}</div><div><b>${esc(a.name)}</b><small>${esc(a.desc)}</small>${prog}<em>${rew}</em></div></div>`;
+      }
+      h += '</div>';
+    } else {
+      const pick = (kind, ids, render) => ids.map((id) => {
+        const ok = Progress.isUnlocked(kind, id);
+        const cur = kind === 'color' ? P.cosmetics.color === Progress.colorHex(id) : kind === 'emblem' ? Progress.emblem() === id : kind === 'title' ? Progress.title() === id : (P.cosmetics.accent || 'cyan') === id;
+        return `<button class="pick ${ok ? '' : 'locked'} ${cur ? 'on' : ''}" data-pk="${kind}" data-pid="${esc(id)}" data-tip="${esc(ok ? (kind === 'title' ? (id ? 'Title: ' + id : 'No title') : Progress.unlockLabel(kind, id)) : Progress.unlockLabel(kind, id) + ' — ' + Progress.lockText(kind, id))}">${render(id)}</button>`;
+      }).join('');
+      h += `<div class="cr-custom">
+        <div><h3 class="sect">Emblem</h3><div class="picks">${pick('emblem', Progress.allOf('emblem'), (id) => ic(id))}</div></div>
+        <div><h3 class="sect">Interface theme</h3><div class="picks">${pick('accent', Object.keys(Progress.ACCENTS), (id) => `<i class="sw-col" style="background:${Progress.ACCENTS[id].a}"></i>`)}</div></div>
+        <div><h3 class="sect">Nation colour</h3><div class="picks">${pick('color', PLAYER_COLORS.concat(Object.keys(Progress.EXTRA_COLORS)), (id) => `<i class="sw-col" style="background:${Progress.colorHex(id)}"></i>`)}</div></div>
+        <div><h3 class="sect">Title</h3><div class="picks titles">${pick('title', [''].concat(Progress.allOf('title')), (id) => id ? esc(id) : 'None')}</div></div></div>`;
+      h += '<h3 class="sect">Level rewards</h3><div class="road">';
+      const byLv = new Map();
+      for (const [lv, k, id] of Progress.UNLOCKS) { if (!byLv.has(lv)) byLv.set(lv, []); byLv.get(lv).push(Progress.unlockLabel(k, id)); }
+      for (const [lv, items] of byLv) {
+        const got = lp.level >= lv;
+        h += `<div class="road-step ${got ? 'got' : ''}"><div class="road-lv">${got ? ic('check') : ''}LV ${lv}<small>${Progress.rankOf(lv)}</small></div><div class="road-items">${items.map((t) => `<span>${esc(t)}</span>`).join('')}</div></div>`;
+      }
+      h += '</div>';
+    }
+    if (fromEnd) h += '<div class="row-btns"><button class="btn primary" id="cr-back">Back</button></div>';
+    const wasOpen = modalKind === 'career';
+    const scroll = wasOpen ? $('#modal-box').scrollTop : 0;
+    openModal('career', h, null, !!(App.game && !App.demo));
+    $('#modal-box').scrollTop = scroll;
+    $('#cr-close').onclick = closeModal;
+    if (fromEnd) $('#cr-back').onclick = () => {
+      const g = App.game; closeModal();
+      if (g.over) openEnd({ humanWon: g.winners.includes(g.humanId), winners: g.winners, reason: g.winReason }); else openDefeated();
+    };
+    $('#cr-name').onchange = (e) => { Progress.setName(e.target.value); e.target.value = Progress.profile.name; renderBadge(); };
+    $('#cr-name').onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') e.target.blur(); };
+    $('#modal-box').onclick = (e) => {
+      const t = e.target.closest('[data-ctab]');
+      if (t) { openCareer(t.dataset.ctab, fromEnd); return; }
+      const pk = e.target.closest('[data-pk]');
+      if (pk) {
+        const kind = pk.dataset.pk, id = pk.dataset.pid;
+        if (!Progress.isUnlocked(kind, id)) { flashHint(`${Progress.unlockLabel(kind, id)}: ${Progress.lockText(kind, id).toLowerCase()}.`); Sound.play('error'); return; }
+        if (kind === 'title') { Progress.profile.cosmetics.title = id; Progress.save(); } else Progress.setCosmetic(kind, id);
+        renderBadge();
+        openCareer('rewards', fromEnd);
+      }
+    };
+  }
+  function nextUnlockHtml(lvl) {
+    const nxt = Progress.UNLOCKS.filter(([lv]) => lv > lvl);
+    if (!nxt.length) return `<small>Every level reward unlocked</small>`;
+    const lv = nxt[0][0];
+    return `<small>Next at level ${lv}</small>${nxt.filter((u) => u[0] === lv).map(([, k, id]) => `<span>${esc(Progress.unlockLabel(k, id))}</span>`).join('')}`;
   }
 
   return {
-    init, showScreen, onGameStart, update, onEvent, cardKey, flashHint, setHint, note, settings,
+    init, showScreen, onGameStart, openCareer, renderBadge, update, onEvent, cardKey, flashHint, setHint, note, settings,
     openResearch, openDiplomacy, openPause, openHelp, closeModal, isModalOpen, getModalKind, confirm,
     resetCard: () => { cardSig = ''; selSig = null; },
   };
