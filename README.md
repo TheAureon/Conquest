@@ -101,6 +101,7 @@ Progress carries over between matches (saved in your browser). Nothing here chan
 - **Achievements** — 36 challenges (win on Brutal, win without losing a city, rule 15 cities, research everything...) that give bonus XP, titles and emblems.
 - **Cosmetics** — emblems, titles, interface colour themes and extra nation colours, chosen in **Career → Rewards**.
 - **Supply crates** — random cosmetic loot (no gameplay power, nothing to buy). Earn 1 crate per victory and per level up, an Elite crate every 5th level, and one welcome crate. 45 crate-only items: emblems, titles, nation colours and interface themes in four rarities. Odds are shown in game (Supply: Common 65% · Rare 25% · Epic 8% · Legendary 2%; Elite: Rare 60% · Epic 30% · Legendary 10%). Every 10th crate is guaranteed Epic or better if you haven't had one; duplicates become scrap, and scrap crafts new crates.
+- **Army skins** — your units, buildings, cities and build icons wear a skin chosen in Career → Rewards; team colours always stay visible. Standard, Desert (Lv 6), Arctic (Lv 14) and Carbon (Lv 24) unlock by level; Woodland Camo and Urban Digital (Rare), Tiger Stripe, Neon Runner and Hazard (Epic), and Gilded, Chrome and Inferno (Legendary) drop from crates.
 
 ## Controls
 

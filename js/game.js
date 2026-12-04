@@ -57,7 +57,7 @@ class Game {
 
     const res = START_RES[cfg.startRes] || START_RES.normal;
     this.players = cfg.players.map((pc, i) => ({
-      id: i, name: pc.name, color: pc.color, isHuman: pc.type === 'human',
+      id: i, name: pc.name, color: pc.color, skin: pc.skin || null, isHuman: pc.type === 'human',
       difficulty: pc.difficulty || 'normal',
       credits: res.c, xenite: res.x, popUnits: 0, popQueued: 0, popCap: 10,
       techs: new Set(), researching: new Set(), alive: true, capitalId: 0, cities: 0,

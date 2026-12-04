@@ -574,12 +574,14 @@ class Renderer {
 
   entityModel(e, owner, level) {
     const color = owner >= 0 ? this.game.players[owner].color : NEUTRAL_COLOR;
-    if (e.kind === 'unit') return { key: 'u|' + e.type + '|' + color, build: () => Models.unitModel(e.type, color) };
+    const skin = owner >= 0 ? this.game.players[owner].skin || '' : '';
+    const sk = (fn) => () => Models.withSkin(skin, fn);
+    if (e.kind === 'unit') return { key: 'u|' + e.type + '|' + color + '|' + skin, build: sk(() => Models.unitModel(e.type, color)) };
     if (e.isCity) {
       const cap = e.capital && owner === e.owner;
-      return { key: `c|${color}|${level}|${cap ? 1 : 0}`, build: () => Models.cityModel(color, level, cap, owner < 0) };
+      return { key: `c|${color}|${level}|${cap ? 1 : 0}|${skin}`, build: sk(() => Models.cityModel(color, level, cap, owner < 0)) };
     }
-    return { key: 'b|' + e.type + '|' + color, build: () => Models.buildingModel(e.type, color, e.size) };
+    return { key: 'b|' + e.type + '|' + color + '|' + skin, build: sk(() => Models.buildingModel(e.type, color, e.size)) };
   }
 
   syncEntities(t, ui) {
@@ -940,7 +942,8 @@ class Renderer {
     if (this.ghostKey !== pl.type) {
       if (this.ghost) this.scene.remove(this.ghost);
       const color = g.players[g.humanId].color;
-      const m = this.getModel('b|' + pl.type + '|' + color, () => Models.buildingModel(pl.type, color, BUILDINGS[pl.type].size));
+      const skin = g.players[g.humanId].skin || '';
+      const m = this.getModel('b|' + pl.type + '|' + color + '|' + skin, () => Models.withSkin(skin, () => Models.buildingModel(pl.type, color, BUILDINGS[pl.type].size)));
       const grp = new THREE.Group();
       if (m.body) grp.add(new THREE.Mesh(m.body, this.matGhostOk));
       if (m.turret) { const tm = new THREE.Mesh(m.turret, this.matGhostOk); tm.position.y = m.turretY; grp.add(tm); }
@@ -1119,9 +1122,9 @@ class Renderer {
   }
 
   // ================================================================ icons (rendered from the 3D models)
-  icon(type, color, size = 44) {
+  icon(type, color, size = 44, skin = '') {
     this.iconCache = this.iconCache || new Map();
-    const key = type + '|' + color;
+    const key = type + '|' + color + '|' + (skin || '');
     if (this.iconCache.has(key)) return this.iconCache.get(key);
     if (!this.iconGL) {
       const cv = document.createElement('canvas'); cv.width = cv.height = 112;
@@ -1134,9 +1137,11 @@ class Renderer {
       this.iconGlowMat = new THREE.MeshBasicMaterial({ vertexColors: true });
     }
     let raw, scale = 1;
-    if (UNITS[type]) { raw = Models.unitModel(type, color); scale = raw.scale || 1; }
-    else if (type === 'city') raw = Models.cityModel(color, 3, false, false);
-    else if (BUILDINGS[type]) raw = Models.buildingModel(type, color, BUILDINGS[type].size);
+    Models.withSkin(skin, () => {
+      if (UNITS[type]) { raw = Models.unitModel(type, color); scale = raw.scale || 1; }
+      else if (type === 'city') raw = Models.cityModel(color, 3, false, false);
+      else if (BUILDINGS[type]) raw = Models.buildingModel(type, color, BUILDINGS[type].size);
+    });
     if (!raw) return '';
     const grp = new THREE.Group();
     const geos = [];

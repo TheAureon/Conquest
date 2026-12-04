@@ -320,6 +320,7 @@ const UI = (() => {
   function startFromSetup() {
     const players = setup.slots.filter((s) => s.type !== 'closed').map((s) => ({
       name: s.name, color: s.color, type: s.type === 'human' ? 'human' : 'ai', difficulty: s.type === 'human' ? undefined : s.type,
+      skin: s.type === 'human' ? Progress.skin() : undefined,
     }));
     if (players.length < 2) { flashHint('Add at least one AI opponent.'); Sound.play('error'); return; }
     App.startGame({
@@ -338,7 +339,7 @@ const UI = (() => {
     const cols = PLAYER_COLORS.filter((c) => c !== mine);
     App.startGame({
       mode: 'conquest', map: { kind: 'random', size: 'medium', style: 'continents', villages: 'normal' },
-      players: [{ name: P.name, color: mine, type: 'human' },
+      players: [{ name: P.name, color: mine, type: 'human', skin: Progress.skin() },
         { name: names[0], color: cols[0], type: 'ai', difficulty: 'normal' },
         { name: names[1], color: cols[1], type: 'ai', difficulty: 'normal' },
         { name: names[2], color: cols[2], type: 'ai', difficulty: 'easy' }],
@@ -1352,14 +1353,15 @@ const UI = (() => {
     } else {
       const pick = (kind, ids, render) => ids.map((id) => {
         const ok = Progress.isUnlocked(kind, id);
-        const cur = kind === 'color' ? P.cosmetics.color === Progress.colorHex(id) : kind === 'emblem' ? Progress.emblem() === id : kind === 'title' ? Progress.title() === id : (P.cosmetics.accent || 'cyan') === id;
+        const cur = kind === 'color' ? P.cosmetics.color === Progress.colorHex(id) : kind === 'emblem' ? Progress.emblem() === id : kind === 'title' ? Progress.title() === id : kind === 'skin' ? Progress.skin() === id : (P.cosmetics.accent || 'cyan') === id;
         return `<button class="pick ${ok ? '' : 'locked'} ${cur ? 'on' : ''}" data-pk="${kind}" data-pid="${esc(id)}" data-tip="${esc(ok ? (kind === 'title' ? (id ? 'Title: ' + id : 'No title') : Progress.unlockLabel(kind, id)) : Progress.unlockLabel(kind, id) + ' — ' + Progress.lockText(kind, id))}">${render(id)}</button>`;
       }).join('');
       h += `<div class="cr-custom">
         <div><h3 class="sect">Emblem</h3><div class="picks">${pick('emblem', Progress.allOf('emblem'), (id) => ic(id))}</div></div>
         <div><h3 class="sect">Interface theme</h3><div class="picks">${pick('accent', Object.keys(Progress.ACCENTS), (id) => `<i class="sw-col" style="background:${Progress.ACCENTS[id].a}"></i>`)}</div></div>
         <div><h3 class="sect">Nation colour</h3><div class="picks">${pick('color', PLAYER_COLORS.concat(Object.keys(Progress.EXTRA_COLORS)), (id) => `<i class="sw-col" style="background:${Progress.colorHex(id)}"></i>`)}</div></div>
-        <div><h3 class="sect">Title</h3><div class="picks titles">${pick('title', [''].concat(Progress.allOf('title')), (id) => id ? esc(id) : 'None')}</div></div></div>`;
+        <div><h3 class="sect">Title</h3><div class="picks titles">${pick('title', [''].concat(Progress.allOf('title')), (id) => id ? esc(id) : 'None')}</div></div>
+        <div class="span2"><h3 class="sect">Army skin <small class="muted">— worn by your units and buildings in battle</small></h3><div class="picks skins">${pick('skin', Object.keys(Models.SKINS), (id) => `<img src="${skinPreview(id)}" alt=""><span>${esc(Models.SKINS[id].label)}</span>`)}</div></div></div>`;
       h += '<h3 class="sect">Level rewards</h3><div class="road">';
       const byLv = new Map();
       for (const [lv, k, id] of Progress.UNLOCKS) { if (!byLv.has(lv)) byLv.set(lv, []); byLv.get(lv).push(Progress.unlockLabel(k, id)); }
@@ -1407,24 +1409,29 @@ const UI = (() => {
     };
   }
   // ---------------- supply crates
+  // a battle tank in your nation colour wearing the skin, rendered from the real 3D model
+  function skinPreview(id) {
+    try { return App.renderer.icon('tank', Progress.profile.cosmetics.color || PLAYER_COLORS[0], 64, id === 'standard' ? '' : id); } catch (e) { return ''; }
+  }
   let crateSpin = false, lastReveal = null, spinDone = null;
   function itemFace(it) {
     if (it.kind === 'emblem') return ic(it.v);
     if (it.kind === 'title') return `<span class="tface">${esc(it.v)}</span>`;
     if (it.kind === 'color') return `<i class="sw-col" style="background:${Progress.colorHex(it.v)}"></i>`;
+    if (it.kind === 'skin') return `<img class="skinface" src="${skinPreview(it.v)}" alt="">`;
     const a = Progress.ACCENTS[it.v];
     return `<i class="sw-col theme" style="background:linear-gradient(135deg, ${a.a} 0 50%, ${a.lo} 50%)"></i>`;
   }
   const rcol = (it) => Progress.RARITY[it.rarity].color;
   function reelCard(it) {
-    return `<div class="rcard" style="--rc:${rcol(it)}"><div class="rface">${itemFace(it)}</div><small>${esc(it.kind === 'title' ? 'Title' : Progress.itemLabel(it).replace(/ (emblem|nation colour|interface theme)$/, ''))}</small></div>`;
+    return `<div class="rcard" style="--rc:${rcol(it)}"><div class="rface">${itemFace(it)}</div><small>${esc(it.kind === 'title' ? 'Title' : Progress.itemLabel(it).replace(/ (emblem|nation colour|interface theme|army skin)$/, ''))}</small></div>`;
   }
   function cratesHtml() {
     const P = Progress.profile;
     let h = '';
     if (lastReveal) {
       const { res, type } = lastReveal, it = res.item, R = Progress.RARITY[it.rarity];
-      const cur = it.kind === 'title' ? Progress.title() === it.v : it.kind === 'emblem' ? Progress.emblem() === it.v : it.kind === 'color' ? P.cosmetics.color === Progress.colorHex(it.v) : P.cosmetics.accent === it.v;
+      const cur = it.kind === 'title' ? Progress.title() === it.v : it.kind === 'emblem' ? Progress.emblem() === it.v : it.kind === 'color' ? P.cosmetics.color === Progress.colorHex(it.v) : it.kind === 'skin' ? Progress.skin() === it.v : P.cosmetics.accent === it.v;
       h += `<div class="reveal r-${it.rarity}" style="--rc:${R.color}"><div class="rv-rar">${R.label}${res.pity ? ' · guaranteed drop' : ''}</div><div class="rv-face">${itemFace(it)}</div>
         <div class="rv-text"><b>${esc(Progress.itemLabel(it))}</b><small>${res.dup ? `Duplicate — recycled into <b>+${res.scrap} scrap</b>` : '<b class="good">New!</b> Added to your collection'}</small>
         <div class="rv-btns">${cur ? `<span class="muted">${ic('check')} Equipped</span>` : `<button class="btn small primary" data-equip="${it.kind}|${esc(it.v)}">Equip</button>`}

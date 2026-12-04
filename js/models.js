@@ -6,6 +6,48 @@ const Models = (() => {
   const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), S = new THREE.Vector3(), P = new THREE.Vector3();
   const col = (c) => new THREE.Color(c);
 
+  // ---------------------------------------------------------------- army skins
+  // A skin recolours the *neutral* parts of a model (hulls, armour, metal) and optionally its glow;
+  // saturated team-colour parts are never touched, so every nation stays recognisable.
+  //   tone: [hue, sat, baseLightness, lightnessScale]   pal: camo palette picked per part   glow: replaces cyan glows
+  const SKINS = {
+    standard: { label: 'Standard issue' },
+    desert: { label: 'Desert', tone: [0.09, 0.34, 0.2, 0.72] },
+    arctic: { label: 'Arctic', tone: [0.58, 0.14, 0.48, 0.52] },
+    carbon: { label: 'Carbon', tone: [0.6, 0.12, 0.05, 0.34] },
+    woodland: { label: 'Woodland Camo', pal: ['#4b5a2e', '#6b5b3a', '#2f3a22', '#7a7048'] },
+    urban: { label: 'Urban Digital', pal: ['#5c636b', '#8a9098', '#3b4047', '#b0b5bb'] },
+    tiger: { label: 'Tiger Stripe', pal: ['#d9822b', '#2a2420', '#e8a24a', '#3a2c22'] },
+    neon: { label: 'Neon Runner', tone: [0.75, 0.25, 0.06, 0.3], glow: '#ff40c8' },
+    hazard: { label: 'Hazard', pal: ['#e8c21a', '#1d1d1d', '#e8c21a', '#2c2c2c'], glow: '#ffe14d' },
+    gold: { label: 'Gilded', tone: [0.12, 0.78, 0.24, 0.55], glow: '#ffe08a' },
+    chrome: { label: 'Chrome', tone: [0.6, 0.08, 0.5, 0.5], glow: '#ffffff' },
+    inferno: { label: 'Inferno', tone: [0.02, 0.45, 0.07, 0.28], glow: '#ff6224' },
+  };
+  let activeSkin = null;
+  const HSL = {};
+  function skinned(hex, idx) {
+    const sk = activeSkin;
+    const c = col(hex);
+    c.getHSL(HSL);
+    if (sk.glow && HSL.s > 0.5 && HSL.l > 0.55 && HSL.h > 0.42 && HSL.h < 0.6) return col(sk.glow); // cyan energy glows
+    if (HSL.s > 0.3) return c;                                                                       // team colour, lights, accents
+    if (sk.pal) {
+      const h = ((idx * 2654435761) >>> 0) % sk.pal.length;
+      const out = col(sk.pal[h]);
+      out.offsetHSL(0, 0, (HSL.l - 0.32) * 0.35);
+      return out;
+    }
+    const [hh, ss, l0, lk] = sk.tone;
+    return c.setHSL(hh, ss, Math.min(0.95, l0 + HSL.l * lk));
+  }
+  // build a model (or anything made with Builder) wearing a skin
+  function withSkin(id, fn) {
+    const sk = id && SKINS[id] && id !== 'standard' ? SKINS[id] : null;
+    const prev = activeSkin; activeSkin = sk;
+    try { return fn(); } finally { activeSkin = prev; }
+  }
+
   class Builder {
     constructor() { this.parts = []; }
     add(geo, color, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) {
@@ -13,7 +55,7 @@ const Models = (() => {
       M.compose(P, Q, S);
       const g = geo.index ? geo.toNonIndexed() : geo.clone();
       g.applyMatrix4(M);
-      this.parts.push({ g, c: col(color) });
+      this.parts.push({ g, c: activeSkin ? skinned(color, this.parts.length) : col(color) });
       return this;
     }
     box(w, h, d, c, x, y, z, ry = 0, rx = 0, rz = 0) { return this.add(new THREE.BoxGeometry(w, h, d), c, x, y, z, rx, ry, rz); }
@@ -476,5 +518,5 @@ const Models = (() => {
     return b.build();
   }
 
-  return { Builder, unitModel, cityModel, buildingModel, depositModel, treeGeometry, rockGeometry };
+  return { SKINS, withSkin, Builder, unitModel, cityModel, buildingModel, depositModel, treeGeometry, rockGeometry };
 })();

@@ -40,15 +40,15 @@ const Progress = (() => {
   // kind: mode | map | diff | size | accent | emblem | color
   const UNLOCKS = [
     [1, 'mode', 'conquest'], [1, 'mode', 'territory'], [1, 'map', 'random'], [1, 'map', 'crossroads'], [1, 'diff', 'easy'], [1, 'diff', 'normal'],
-    [1, 'size', 'small'], [1, 'size', 'medium'], [1, 'accent', 'cyan'], [1, 'emblem', 'star'],
+    [1, 'size', 'small'], [1, 'size', 'medium'], [1, 'accent', 'cyan'], [1, 'emblem', 'star'], [1, 'skin', 'standard'],
     [2, 'mode', 'fog'], [2, 'map', 'twinrivers'], [2, 'emblem', 'shield'],
     [3, 'diff', 'hard'], [3, 'map', 'highlands'], [3, 'color', 'arctic'],
     [4, 'mode', 'domination'], [4, 'map', 'archipelago'], [4, 'accent', 'amber'],
     [5, 'map', 'ring'], [5, 'size', 'large'], [5, 'emblem', 'bolt'],
-    [7, 'diff', 'brutal'], [7, 'emblem', 'sword'],
+    [6, 'skin', 'desert'], [7, 'diff', 'brutal'], [7, 'emblem', 'sword'],
     [9, 'size', 'huge'],
     [10, 'accent', 'emerald'], [10, 'emblem', 'target'],
-    [12, 'color', 'lime'], [15, 'accent', 'crimson'], [18, 'emblem', 'orbital'], [20, 'accent', 'violet'],
+    [12, 'color', 'lime'], [14, 'skin', 'arctic'], [24, 'skin', 'carbon'], [15, 'accent', 'crimson'], [18, 'emblem', 'orbital'], [20, 'accent', 'violet'],
     [22, 'color', 'indigo'], [25, 'emblem', 'city'], [30, 'accent', 'gold'], [35, 'color', 'chrome'], [40, 'emblem', 'diplomacy'],
     [45, 'color', 'ember'], [50, 'accent', 'white'], [50, 'emblem', 'research'],
   ];
@@ -64,6 +64,7 @@ const Progress = (() => {
     if (kind === 'accent') return ACCENTS[id].label + ' interface theme';
     if (kind === 'emblem') return (EMBLEM_LABEL[id] || id) + ' emblem';
     if (kind === 'color') return EXTRA_COLORS[id] ? EXTRA_COLORS[id][0] + ' nation colour' : 'Standard nation colour';
+    if (kind === 'skin') return (Models.SKINS[id] ? Models.SKINS[id].label : id) + ' army skin';
     return id;
   }
 
@@ -124,7 +125,7 @@ const Progress = (() => {
   function fresh() {
     return {
       v: 1, name: 'Commander', xp: 0, unlockAll: false,
-      cosmetics: { accent: 'cyan', emblem: 'star', title: '', color: PLAYER_COLORS[0] },
+      cosmetics: { accent: 'cyan', emblem: 'star', title: '', color: PLAYER_COLORS[0], skin: 'standard' },
       stats: { matches: 0, wins: 0, losses: 0, surrenders: 0, kills: 0, captured: 0, researched: 0, playTime: 0, streak: 0, bestStreak: 0, winsByMode: {}, winsByDiff: {} },
       ach: {}, history: [],
       crates: { supply: 1, elite: 0 }, scrap: 0, pity: 0, opened: 0, items: {}, // everyone starts with one welcome crate
@@ -161,7 +162,7 @@ const Progress = (() => {
     if (kind === 'title') { if (!id) return true; const a = achReward('title', id); return !!(a && P.ach[a.id]) || hasItem(kind, id); }
     const lv = unlockLevel(kind, id);
     if (lv !== null && level() >= lv) return true;
-    if (kind === 'emblem' || kind === 'color' || kind === 'accent') { const a = achReward(kind, id); if ((a && P.ach[a.id]) || hasItem(kind, id)) return true; }
+    if (kind === 'emblem' || kind === 'color' || kind === 'accent' || kind === 'skin') { const a = achReward(kind, id); if ((a && P.ach[a.id]) || hasItem(kind, id)) return true; }
     if (P.unlockAll && ['mode', 'map', 'diff', 'size'].includes(kind)) return true;
     return lv === null && !achReward(kind, id) && !crateItem(kind, id); // content with no rule is always available
   }
@@ -208,6 +209,7 @@ const Progress = (() => {
   }
   function emblem() { return isUnlocked('emblem', P.cosmetics.emblem) ? P.cosmetics.emblem : 'star'; }
   function title() { return P.cosmetics.title && isUnlocked('title', P.cosmetics.title) ? P.cosmetics.title : ''; }
+  function skin() { const k = P.cosmetics.skin || 'standard'; return isUnlocked('skin', k) ? k : 'standard'; }
   function setName(n) { n = String(n || '').trim().slice(0, 24); if (n) { P.name = n; save(); } }
 
   // ------------------------------------------------------------------ end of match
@@ -272,7 +274,7 @@ const Progress = (() => {
     for (let l = before + 1; l <= after; l++) { if (l % 5 === 0) crates.elite++; else crates.supply++; }
     P.crates.supply += crates.supply; P.crates.elite += crates.elite;
     const newUnlocks = UNLOCKS.filter(([lv]) => lv > before && lv <= after).map(([lv, k, id]) => ({ lv, kind: k, id, label: unlockLabel(k, id) }));
-    for (const a of earned) for (const k of ['title', 'emblem', 'color', 'accent']) if (a[k]) newUnlocks.push({ lv: 0, kind: k, id: a[k], label: k === 'title' ? `Title “${a[k]}”` : unlockLabel(k, a[k]) });
+    for (const a of earned) for (const k of ['title', 'emblem', 'color', 'accent', 'skin']) if (a[k]) newUnlocks.push({ lv: 0, kind: k, id: a[k], label: k === 'title' ? `Title “${a[k]}”` : unlockLabel(k, a[k]) });
     P.history.unshift({ at: Date.now(), mode: m.mode, won: m.won, surrendered: !!surrendered, time: Math.round(m.time), nations: m.nations, kills: m.s.kills, captured: m.s.captured, xp: P.xp - xpBefore });
     P.history.length = Math.min(P.history.length, 20);
     save();
@@ -307,20 +309,24 @@ const Progress = (() => {
   addItems('rare', 'title', ['Iron Fist', 'Night Owl', 'the Shadow', 'Vanguard', 'Hammer of War']);
   addItems('rare', 'color', ['teal', 'copper']);
   addItems('rare', 'accent', ['ice']);
+  addItems('rare', 'skin', ['woodland', 'urban']);
   addItems('epic', 'emblem', ['flame', 'skull', 'wing', 'diamond']);
   addItems('epic', 'title', ['Stormbringer', 'the Relentless', 'Kingmaker', 'Iron Tide']);
   addItems('epic', 'color', ['royal', 'toxicg']);
   addItems('epic', 'accent', ['toxic', 'magenta']);
+  addItems('epic', 'skin', ['tiger', 'neon', 'hazard']);
   addItems('legendary', 'emblem', ['crown', 'comet', 'atom']);
   addItems('legendary', 'title', ['Godslayer', 'the Eternal', 'Architect of Ruin']);
   addItems('legendary', 'color', ['aurum']);
   addItems('legendary', 'accent', ['inferno']);
+  addItems('legendary', 'skin', ['gold', 'chrome', 'inferno']);
   function crateItem(kind, v) { return ITEMS.find((i) => i.kind === kind && i.v === v); }
   function hasItem(kind, v) { return !!(P.items && P.items[kind + ':' + v]); }
   function itemLabel(it) {
     if (it.kind === 'emblem') return (EMBLEM_LABEL[it.v] || it.v) + ' emblem';
     if (it.kind === 'title') return `Title “${it.v}”`;
     if (it.kind === 'color') return EXTRA_COLORS[it.v][0] + ' nation colour';
+    if (it.kind === 'skin') return Models.SKINS[it.v].label + ' army skin';
     return ACCENTS[it.v].label + ' interface theme';
   }
   function rollRarity(type, rnd = Math.random) {
@@ -359,6 +365,6 @@ const Progress = (() => {
     RARITY, RAR_ORDER, CRATES, PITY, ITEMS, itemLabel, openCrate, craftCrate, reelItems, hasItem,
     load, save, reset, get profile() { return P; }, level, levelProgress, levelOf, xpForLevel, rankOf, MAX_LEVEL, RANKS,
     ACH, UNLOCKS, ACCENTS, EXTRA_COLORS, EMBLEM_LABEL, unlockLabel, isUnlocked, lockText, owned, allOf, colorHex, nationColors,
-    setCosmetic, emblem, title, setName, applyCosmetics, recordMatch, xpBreakdown, matchContext,
+    setCosmetic, emblem, title, skin, setName, applyCosmetics, recordMatch, xpBreakdown, matchContext,
   };
 })();

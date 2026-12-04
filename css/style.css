@@ -804,3 +804,13 @@ input[type=range]::-moz-range-thumb { width: 12px; height: 18px; background: #e8
 .reveal.r-legendary { animation: pop .35s ease-out, legend 1.8s ease-in-out infinite; }
 @keyframes legend { 50% { box-shadow: inset 0 0 40px rgba(255,176,32,.35); } }
 @media (max-width: 1100px) { .crate-row { grid-template-columns: 1fr; } }
+
+/* army skins */
+.cr-custom .span2 { grid-column: 1 / -1; }
+.cr-custom .sect small { font-family: Rajdhani, sans-serif; letter-spacing: 0; text-transform: none; font-size: 12.5px; font-weight: 500; }
+.picks.skins .pick { flex-direction: column; height: auto; width: 92px; padding: 4px 4px 5px; gap: 1px; }
+.picks.skins .pick img { width: 64px; height: 64px; display: block; }
+.picks.skins .pick span { font-size: 11.5px; line-height: 1.1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 84px; }
+.skinface { width: 30px; height: 30px; display: block; }
+.rface .skinface { width: 56px; height: 56px; }
+.rv-face .skinface { width: 84px; height: 84px; }
