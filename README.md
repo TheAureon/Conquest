@@ -100,6 +100,7 @@ Progress carries over between matches (saved in your browser). Nothing here chan
 - **Content unlocks** — new players start with Conquest and Territory, Random and Crossroads maps, Easy/Normal AI and small/medium maps. Fog of War (lv 2), Hard AI (lv 3), Domination (lv 4), The Ring and large maps (lv 5), Brutal AI (lv 7), huge maps (lv 9)... *Settings → Unlock all modes, maps & AI levels* skips the requirements.
 - **Achievements** — 36 challenges (win on Brutal, win without losing a city, rule 15 cities, research everything...) that give bonus XP, titles and emblems.
 - **Cosmetics** — emblems, titles, interface colour themes and extra nation colours, chosen in **Career → Rewards**.
+- **Supply crates** — random cosmetic loot (no gameplay power, nothing to buy). Earn 1 crate per victory and per level up, an Elite crate every 5th level, and one welcome crate. 45 crate-only items: emblems, titles, nation colours and interface themes in four rarities. Odds are shown in game (Supply: Common 65% · Rare 25% · Epic 8% · Legendary 2%; Elite: Rare 60% · Epic 30% · Legendary 10%). Every 10th crate is guaranteed Epic or better if you haven't had one; duplicates become scrap, and scrap crafts new crates.
 
 ## Controls
 

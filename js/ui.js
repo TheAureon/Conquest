@@ -52,6 +52,16 @@ const UI = (() => {
     chevron: '<path d="M7 10l5 5 5-5"/>',
     build: '<path d="M3 21h18M6 21V10h12v11M9 21v-5h6v5M4 10l8-6 8 6"/>',
     bolt: '<path d="M13 2.5L5 13.5h6l-1 8 8-11h-6z"/>',
+    crate: '<path d="M12 2.5l8.5 4.8v9.4L12 21.5l-8.5-4.8V7.3z"/><path d="M3.5 7.3L12 12l8.5-4.7M12 12v9.5M7.7 4.9l8.6 4.8"/>',
+    anchor: '<circle cx="12" cy="5" r="2"/><path d="M12 7v14M8 11h8M5 14a7 7 0 0 0 14 0"/>',
+    hexa: '<path d="M12 2.5l8.5 4.8v9.4L12 21.5l-8.5-4.8V7.3z"/><path d="M12 7l4.3 2.5v5L12 17l-4.3-2.5v-5z"/>',
+    flame: '<path d="M12 2.5c1 4 5 6 5 11a5 5 0 0 1-10 0c0-3 2-4.2 2-7 1.6 1 2.2 2.6 2.2 4.2 1.1-2.2.8-5.2.8-8.2z"/>',
+    skull: '<path d="M12 3a8 8 0 0 0-8 8c0 3 1.5 4.6 3 5.5V20h10v-3.5c1.5-.9 3-2.5 3-5.5a8 8 0 0 0-8-8z"/><circle cx="9" cy="11" r="1.7"/><circle cx="15" cy="11" r="1.7"/><path d="M10 20v-2.5M14 20v-2.5"/>',
+    wing: '<path d="M2.5 14c4.5 0 8.5-2.5 11.5-7 1.2 3 .3 6-1.8 8.3 3.3.2 6.3-1 9.3-3.8-2 5.3-7 8.5-12.3 8.5-3.2 0-5.5-2.2-6.7-6z"/>',
+    diamond: '<path d="M6 4h12l3.5 5L12 20.5 2.5 9z"/><path d="M2.5 9h19M9 4l3 16.5L15 4"/>',
+    crown: '<path d="M3 19h18M4 16l-1.5-9.5 5.5 4.5L12 4l4 7 5.5-4.5L20 16z"/>',
+    comet: '<circle cx="16" cy="8" r="3.2"/><path d="M13.6 10.4L3.5 20.5M11.2 8.5L5 14.7M15.5 12.8l-6.2 6.2"/>',
+    atom: '<circle cx="12" cy="12" r="1.6"/><ellipse cx="12" cy="12" rx="9.5" ry="3.6"/><ellipse cx="12" cy="12" rx="9.5" ry="3.6" transform="rotate(60 12 12)"/><ellipse cx="12" cy="12" rx="9.5" ry="3.6" transform="rotate(-60 12 12)"/>',
   };
   const ic = (name, cls = '') => `<svg class="ic ${cls}" viewBox="0 0 24 24" aria-hidden="true">${PATHS[name] || ''}</svg>`;
   function injectIcons(root = document) {
@@ -1230,6 +1240,7 @@ const UI = (() => {
       <div class="xpl-rank">${up ? `<em class="lvup">LEVEL UP</em> ` : ''}Level ${lp.level} · ${Progress.rankOf(lp.level)}</div>
       ${xpBar(up ? 0 : lpBefore.frac, lp.frac)}<small>${lp.need ? `${Util.fmt(lp.into)} / ${Util.fmt(lp.need)} XP to level ${lp.level + 1}` : 'Maximum level reached'}</small>`;
     if (r.earned.length) h += `<div class="xpl-chips">${r.earned.map((a) => `<span class="ach-chip" data-tip="${esc(a.desc)}">${ic('star')}${esc(a.name)}</span>`).join('')}</div>`;
+    if (r.crates && (r.crates.supply || r.crates.elite)) h += `<div class="xpl-chips">${r.crates.supply ? `<span class="crate-chip">${ic('crate')}+${r.crates.supply} Supply Crate${r.crates.supply > 1 ? 's' : ''}</span>` : ''}${r.crates.elite ? `<span class="crate-chip elite">${ic('crate')}+${r.crates.elite} Elite Crate${r.crates.elite > 1 ? 's' : ''}</span>` : ''}</div>`;
     if (r.newUnlocks.length) h += `<div class="xpl-chips">${r.newUnlocks.map((u) => `<span class="unl-chip">${ic('check')}Unlocked: ${esc(u.label)}</span>`).join('')}</div>`;
     h += '</div></div></div>';
     return h;
@@ -1242,6 +1253,10 @@ const UI = (() => {
     el.innerHTML = `<div class="emb">${ic(Progress.emblem())}<span>${lp.level}</span></div><div class="pb-main"><b>${esc(P.name)}</b>
       <small>${Progress.rankOf(lp.level)}${t ? ' · <i>' + esc(t) + '</i>' : ''}</small>${xpBar(lp.frac)}
       <small class="pb-xp">${lp.need ? `${Util.fmt(lp.into)} / ${Util.fmt(lp.need)} XP` : 'Max level'}</small></div>`;
+    const n = (P.crates.supply || 0) + (P.crates.elite || 0);
+    if (n) el.innerHTML += `<span class="pb-crates" data-tip="Unopened supply crates — open them in Career">${ic('crate')}${n}</span>`;
+    const cb = document.querySelector('#menu .menu-buttons [data-act=career]');
+    if (cb) cb.innerHTML = 'Career' + (n ? `<span class="mbadge">${ic('crate')}${n}</span>` : '');
   }
 
   // setup screen: lock what the player hasn't unlocked yet
@@ -1298,7 +1313,10 @@ const UI = (() => {
     careerTab = tabId || careerTab;
     const P = Progress.profile, lp = Progress.levelProgress(), st = P.stats;
     const doneN = Progress.ACH.filter((a) => P.ach[a.id]).length;
-    const tabs = [['overview', 'Overview'], ['achievements', `Achievements ${doneN}/${Progress.ACH.length}`], ['rewards', 'Rewards']];
+    const nCrates = (P.crates.supply || 0) + (P.crates.elite || 0);
+    const tabs = [['overview', 'Overview'], ['achievements', `Achievements ${doneN}/${Progress.ACH.length}`], ['rewards', 'Rewards'], ['crates', `Crates${nCrates ? ` <span class="tabn">${nCrates}</span>` : ''}`]];
+    crateSpin = false;
+    if (careerTab !== 'crates') lastReveal = null;
     let h = `<h2>${ic('star')} Career ${closeBtn('cr-close')}</h2>
       <div class="cr-head"><div class="emb huge">${ic(Progress.emblem())}<span>${lp.level}</span></div><div class="cr-id">
         <input type="text" id="cr-name" value="${esc(P.name)}" maxlength="24" data-tip="Your commander name">
@@ -1329,6 +1347,8 @@ const UI = (() => {
         h += `<div class="ach ${done ? 'done' : ''}"><div class="ach-ic">${ic(done ? 'check' : 'star')}</div><div><b>${esc(a.name)}</b><small>${esc(a.desc)}</small>${prog}<em>${rew}</em></div></div>`;
       }
       h += '</div>';
+    } else if (careerTab === 'crates') {
+      h += cratesHtml();
     } else {
       const pick = (kind, ids, render) => ids.map((id) => {
         const ok = Progress.isUnlocked(kind, id);
@@ -1364,6 +1384,18 @@ const UI = (() => {
     $('#modal-box').onclick = (e) => {
       const t = e.target.closest('[data-ctab]');
       if (t) { openCareer(t.dataset.ctab, fromEnd); return; }
+      if (e.target.closest('#reel')) { finishSpin(); return; }
+      const op = e.target.closest('[data-open]');
+      if (op && !op.disabled) { openCrateUI(op.dataset.open, fromEnd); return; }
+      const cf = e.target.closest('[data-craft]');
+      if (cf && !cf.disabled) { if (Progress.craftCrate(cf.dataset.craft)) { Sound.play('build'); lastReveal = null; openCareer('crates', fromEnd); } return; }
+      const eq = e.target.closest('[data-equip]');
+      if (eq) {
+        const [kind, v] = eq.dataset.equip.split('|');
+        if (kind === 'title') { Progress.profile.cosmetics.title = v; Progress.save(); } else Progress.setCosmetic(kind, v);
+        if (lastReveal) lastReveal.equipped = true;
+        renderBadge(); openCareer('crates', fromEnd); return;
+      }
       const pk = e.target.closest('[data-pk]');
       if (pk) {
         const kind = pk.dataset.pk, id = pk.dataset.pid;
@@ -1374,6 +1406,90 @@ const UI = (() => {
       }
     };
   }
+  // ---------------- supply crates
+  let crateSpin = false, lastReveal = null, spinDone = null;
+  function itemFace(it) {
+    if (it.kind === 'emblem') return ic(it.v);
+    if (it.kind === 'title') return `<span class="tface">${esc(it.v)}</span>`;
+    if (it.kind === 'color') return `<i class="sw-col" style="background:${Progress.colorHex(it.v)}"></i>`;
+    const a = Progress.ACCENTS[it.v];
+    return `<i class="sw-col theme" style="background:linear-gradient(135deg, ${a.a} 0 50%, ${a.lo} 50%)"></i>`;
+  }
+  const rcol = (it) => Progress.RARITY[it.rarity].color;
+  function reelCard(it) {
+    return `<div class="rcard" style="--rc:${rcol(it)}"><div class="rface">${itemFace(it)}</div><small>${esc(it.kind === 'title' ? 'Title' : Progress.itemLabel(it).replace(/ (emblem|nation colour|interface theme)$/, ''))}</small></div>`;
+  }
+  function cratesHtml() {
+    const P = Progress.profile;
+    let h = '';
+    if (lastReveal) {
+      const { res, type } = lastReveal, it = res.item, R = Progress.RARITY[it.rarity];
+      const cur = it.kind === 'title' ? Progress.title() === it.v : it.kind === 'emblem' ? Progress.emblem() === it.v : it.kind === 'color' ? P.cosmetics.color === Progress.colorHex(it.v) : P.cosmetics.accent === it.v;
+      h += `<div class="reveal r-${it.rarity}" style="--rc:${R.color}"><div class="rv-rar">${R.label}${res.pity ? ' · guaranteed drop' : ''}</div><div class="rv-face">${itemFace(it)}</div>
+        <div class="rv-text"><b>${esc(Progress.itemLabel(it))}</b><small>${res.dup ? `Duplicate — recycled into <b>+${res.scrap} scrap</b>` : '<b class="good">New!</b> Added to your collection'}</small>
+        <div class="rv-btns">${cur ? `<span class="muted">${ic('check')} Equipped</span>` : `<button class="btn small primary" data-equip="${it.kind}|${esc(it.v)}">Equip</button>`}
+        ${P.crates[type] > 0 ? `<button class="btn small" data-open="${type}">${ic('crate')}Open another (${P.crates[type]})</button>` : ''}</div></div></div>`;
+    }
+    h += '<div class="reel-wrap hidden" id="reel-wrap"><div class="reel" id="reel" data-tip="Click to skip"><div class="reel-strip" id="reel-strip"></div><i class="reel-mark"></i></div></div>';
+    h += '<div class="crate-row">';
+    for (const [k, c] of Object.entries(Progress.CRATES)) {
+      const n = P.crates[k] || 0;
+      h += `<div class="crate-card c-${k}"><div class="crate-ic">${ic('crate')}${n ? `<span>${n}</span>` : ''}</div><div class="crate-info"><b>${c.label}</b>
+        <div class="odds">${Progress.RAR_ORDER.filter((r) => c.odds[r]).map((r) => `<span style="--rc:${Progress.RARITY[r].color}">${Progress.RARITY[r].label} <b>${c.odds[r]}%</b></span>`).join('')}</div>
+        <div class="crate-btns"><button class="btn small primary" data-open="${k}" ${n ? '' : 'disabled'}>${ic('crate')}Open</button><button class="btn small" data-craft="${k}" ${P.scrap >= c.craft ? '' : 'disabled'} data-tip="Build one from ${c.craft} scrap">Craft · ${c.craft} scrap</button></div></div></div>`;
+    }
+    const left = Progress.PITY - (P.pity || 0);
+    h += `<div class="crate-side"><div class="scrap">${ic('gear')}<b>${Util.fmt(P.scrap)}</b><small>Scrap</small></div>
+      <div class="pity">${ic('star')}<span>Epic or better guaranteed within <b>${left}</b> crate${left === 1 ? '' : 's'}</span></div>
+      <small class="muted">Earn crates: 1 per victory and 1 per level up; every 5th level gives an Elite crate. Duplicates turn into scrap.</small></div></div>`;
+    h += '<h3 class="sect">Collection</h3><div class="coll-sum">';
+    for (const r of Progress.RAR_ORDER) {
+      const all = Progress.ITEMS.filter((i) => i.rarity === r), got = all.filter((i) => Progress.hasItem(i.kind, i.v)).length;
+      h += `<span style="--rc:${Progress.RARITY[r].color}">${Progress.RARITY[r].label} <b>${got}/${all.length}</b></span>`;
+    }
+    h += '</div><div class="coll">';
+    for (const r of Progress.RAR_ORDER.slice().reverse()) for (const it of Progress.ITEMS.filter((i) => i.rarity === r)) {
+      const own = Progress.hasItem(it.kind, it.v);
+      h += `<div class="citem ${own ? 'own' : ''} ${it.kind === 'title' ? 'wide' : ''}" style="--rc:${rcol(it)}" data-tip="${esc(Progress.itemLabel(it))} — ${Progress.RARITY[it.rarity].label}${own ? '' : ' (not found yet)'}">${own || it.kind !== 'title' ? itemFace(it) : '<span class="tface">???</span>'}</div>`;
+    }
+    return h + '</div>';
+  }
+  function openCrateUI(type, fromEnd) {
+    if (crateSpin) return;
+    const res = Progress.openCrate(type);
+    if (!res) return;
+    lastReveal = null;
+    openCareer('crates', fromEnd); // redraw counts, then spin on top
+    crateSpin = true;
+    $('#modal-box').classList.add('spinning');
+    const wrap = $('#reel-wrap'), strip = $('#reel-strip'), reel = $('#reel');
+    wrap.classList.remove('hidden');
+    const WIN = 34, fill = Progress.reelItems(type, 40);
+    fill[WIN] = res.item;
+    strip.innerHTML = fill.map(reelCard).join('');
+    const CW = 112, center = WIN * CW + 52 - reel.clientWidth / 2;
+    strip.style.transition = 'none'; strip.style.transform = 'translateX(0)';
+    void strip.offsetWidth;
+    strip.style.transition = 'transform 4.8s cubic-bezier(.08,.72,.12,1)';
+    strip.style.transform = `translateX(${-(center + (Math.random() - 0.5) * 80)}px)`;
+    // ticking that slows down with the reel
+    let d = 45, t = 0;
+    const tick = () => { if (!crateSpin) return; Sound.play('click'); t += d; d *= 1.12; if (t < 4300) setTimeout(tick, d); };
+    tick();
+    spinDone = () => {
+      if (!crateSpin) return;
+      crateSpin = false;
+      strip.style.transition = 'transform .25s'; strip.style.transform = `translateX(${-center}px)`;
+      const winner = strip.children[WIN];
+      if (winner) winner.classList.add('win');
+      Sound.play(res.item.rarity === 'legendary' ? 'victory' : res.item.rarity === 'epic' ? 'capture' : 'complete');
+      setTimeout(() => { if (modalKind === 'career') { lastReveal = { type, res }; openCareer('crates', fromEnd); renderBadge(); } }, 650);
+    };
+    strip.addEventListener('transitionend', () => spinDone && spinDone(), { once: true });
+    setTimeout(() => spinDone && spinDone(), 5200);
+  }
+  function finishSpin() { if (crateSpin && spinDone) spinDone(); }
+
   function nextUnlockHtml(lvl) {
     const nxt = Progress.UNLOCKS.filter(([lv]) => lv > lvl);
     if (!nxt.length) return `<small>Every level reward unlocked</small>`;

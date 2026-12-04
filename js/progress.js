@@ -27,8 +27,14 @@ const Progress = (() => {
     violet: { label: 'Violet', rgb: '176,120,255', a: '#b078ff', a2: '#7a3fe0', hi: '#8e52ee', lo: '#5326a8', pale: '#d8bcff' },
     gold: { label: 'Gold', rgb: '255,214,92', a: '#ffd65c', a2: '#c79a1c', hi: '#d9aa2a', lo: '#8f6a0e', pale: '#ffeaa6' },
     white: { label: 'Supreme', rgb: '232,242,255', a: '#e8f2ff', a2: '#8ea6c4', hi: '#a9bdd8', lo: '#5d7391', pale: '#ffffff' },
+    // found in crates
+    ice: { label: 'Glacier', rgb: '140,236,255', a: '#8cecff', a2: '#3fb4d6', hi: '#5cc8e6', lo: '#23799a', pale: '#d2f7ff' },
+    toxic: { label: 'Toxic', rgb: '150,255,40', a: '#96ff28', a2: '#5cc80a', hi: '#6fd816', lo: '#3c8a04', pale: '#d0ff9a' },
+    magenta: { label: 'Neon', rgb: '255,64,200', a: '#ff40c8', a2: '#c8189a', hi: '#e02cb2', lo: '#8c0c6a', pale: '#ffa8e6' },
+    inferno: { label: 'Inferno', rgb: '255,98,36', a: '#ff6224', a2: '#d1380a', hi: '#e84a14', lo: '#8f2304', pale: '#ffb08a' },
   };
-  const EXTRA_COLORS = { arctic: ['Arctic', '#eaf2ff'], lime: ['Lime', '#a8f03c'], indigo: ['Indigo', '#6a4cff'], chrome: ['Chrome', '#9fb0c2'], ember: ['Ember', '#ff3d00'] };
+  const EXTRA_COLORS = { arctic: ['Arctic', '#eaf2ff'], lime: ['Lime', '#a8f03c'], indigo: ['Indigo', '#6a4cff'], chrome: ['Chrome', '#9fb0c2'], ember: ['Ember', '#ff3d00'],
+    teal: ['Teal Steel', '#1fb5a0'], copper: ['Copper', '#c87533'], royal: ['Royal', '#7b2cff'], toxicg: ['Toxic', '#7dff00'], aurum: ['Aurum', '#ffcc1a'] };
 
   // ------------------------------------------------------------------ unlock table (level rewards)
   // kind: mode | map | diff | size | accent | emblem | color
@@ -47,7 +53,9 @@ const Progress = (() => {
     [45, 'color', 'ember'], [50, 'accent', 'white'], [50, 'emblem', 'research'],
   ];
   const SIZE_LABEL = { small: 'Small maps', medium: 'Medium maps', large: 'Large maps', huge: 'Huge maps' };
-  const EMBLEM_LABEL = { star: 'Star', shield: 'Shield', bolt: 'Bolt', sword: 'Sword', target: 'Crosshair', orbital: 'Orbital', city: 'Citadel', diplomacy: 'Globe', research: 'Flask', flag: 'Banner', war: 'Crossed Blades', peace: 'Dove', alliance: 'Chain', eye: 'Watcher', land: 'Territory' };
+  const EMBLEM_LABEL = { star: 'Star', shield: 'Shield', bolt: 'Bolt', sword: 'Sword', target: 'Crosshair', orbital: 'Orbital', city: 'Citadel', diplomacy: 'Globe', research: 'Flask', flag: 'Banner', war: 'Crossed Blades', peace: 'Dove', alliance: 'Chain', eye: 'Watcher', land: 'Territory',
+    xenite: 'Crystal', credits: 'Coin', gear: 'Cog', build: 'Bastion', range: 'Radar', repair: 'Wrench', anchor: 'Anchor', hexa: 'Hexagon', speed: 'Gauge',
+    flame: 'Flame', skull: 'Skull', wing: 'Wing', diamond: 'Diamond', crown: 'Crown', comet: 'Comet', atom: 'Atom' };
   function unlockLabel(kind, id) {
     if (kind === 'mode') return (MODES[id] ? MODES[id].name : id) + ' mode';
     if (kind === 'map') return id === 'random' ? 'Random maps' : ((MapGen.PRESETS[id] || {}).name || id) + ' map';
@@ -119,6 +127,7 @@ const Progress = (() => {
       cosmetics: { accent: 'cyan', emblem: 'star', title: '', color: PLAYER_COLORS[0] },
       stats: { matches: 0, wins: 0, losses: 0, surrenders: 0, kills: 0, captured: 0, researched: 0, playTime: 0, streak: 0, bestStreak: 0, winsByMode: {}, winsByDiff: {} },
       ach: {}, history: [],
+      crates: { supply: 1, elite: 0 }, scrap: 0, pity: 0, opened: 0, items: {}, // everyone starts with one welcome crate
     };
   }
   let P = fresh();
@@ -130,6 +139,8 @@ const Progress = (() => {
         P = Object.assign(f, raw);
         P.cosmetics = Object.assign(f.cosmetics, raw.cosmetics || {});
         P.stats = Object.assign(fresh().stats, raw.stats || {});
+        P.crates = Object.assign(f.crates, raw.crates || {});
+        P.items = raw.items || {};
       }
     } catch (e) { /* storage unavailable: play with a fresh profile */ }
     applyCosmetics();
@@ -147,30 +158,34 @@ const Progress = (() => {
   function achReward(kind, id) { return ACH.find((a) => (kind === 'title' ? a.title === id : a[kind] === id)); }
   // true if this content/cosmetic can be used right now
   function isUnlocked(kind, id) {
-    if (kind === 'title') { const a = achReward('title', id); return !id || (a && !!P.ach[a.id]); }
+    if (kind === 'title') { if (!id) return true; const a = achReward('title', id); return !!(a && P.ach[a.id]) || hasItem(kind, id); }
     const lv = unlockLevel(kind, id);
     if (lv !== null && level() >= lv) return true;
-    if (kind === 'emblem' || kind === 'color' || kind === 'accent') { const a = achReward(kind, id); if (a && P.ach[a.id]) return true; }
+    if (kind === 'emblem' || kind === 'color' || kind === 'accent') { const a = achReward(kind, id); if ((a && P.ach[a.id]) || hasItem(kind, id)) return true; }
     if (P.unlockAll && ['mode', 'map', 'diff', 'size'].includes(kind)) return true;
-    return lv === null && !achReward(kind, id); // content with no rule is always available
+    return lv === null && !achReward(kind, id) && !crateItem(kind, id); // content with no rule is always available
   }
   // what's needed to unlock something, as text
   function lockText(kind, id) {
     const lv = unlockLevel(kind, id);
     if (lv !== null) return `Reach level ${lv}`;
     const a = achReward(kind, id);
-    return a ? `Achievement: ${a.name}` : '';
+    if (a) return `Achievement: ${a.name}`;
+    const it = crateItem(kind, id);
+    return it ? `Found in crates (${RARITY[it.rarity].label})` : '';
   }
   function owned(kind) {
     const ids = new Set();
     for (const [lv, k, id] of UNLOCKS) if (k === kind && level() >= lv) ids.add(id);
     for (const a of ACH) if (P.ach[a.id] && a[kind]) ids.add(a[kind]);
+    for (const it of ITEMS) if (it.kind === kind && P.items[it.id]) ids.add(it.v);
     return [...ids];
   }
   function allOf(kind) {
     const ids = new Set();
     for (const [, k, id] of UNLOCKS) if (k === kind) ids.add(id);
     for (const a of ACH) if (a[kind]) ids.add(a[kind]);
+    for (const it of ITEMS) if (it.kind === kind) ids.add(it.v);
     return [...ids];
   }
   function colorHex(id) { return EXTRA_COLORS[id] ? EXTRA_COLORS[id][1] : id; }
@@ -252,12 +267,16 @@ const Progress = (() => {
       }
     }
     const after = level();
+    // supply crates: one per victory and per level gained; every 5th level gives an Elite crate instead
+    const crates = { supply: m.won ? 1 : 0, elite: 0 };
+    for (let l = before + 1; l <= after; l++) { if (l % 5 === 0) crates.elite++; else crates.supply++; }
+    P.crates.supply += crates.supply; P.crates.elite += crates.elite;
     const newUnlocks = UNLOCKS.filter(([lv]) => lv > before && lv <= after).map(([lv, k, id]) => ({ lv, kind: k, id, label: unlockLabel(k, id) }));
     for (const a of earned) for (const k of ['title', 'emblem', 'color', 'accent']) if (a[k]) newUnlocks.push({ lv: 0, kind: k, id: a[k], label: k === 'title' ? `Title “${a[k]}”` : unlockLabel(k, a[k]) });
     P.history.unshift({ at: Date.now(), mode: m.mode, won: m.won, surrendered: !!surrendered, time: Math.round(m.time), nations: m.nations, kills: m.s.kills, captured: m.s.captured, xp: P.xp - xpBefore });
     P.history.length = Math.min(P.history.length, 20);
     save();
-    return { m, xb, earned, xpGained: P.xp - xpBefore, xpBefore, before, after, newUnlocks };
+    return { m, xb, earned, xpGained: P.xp - xpBefore, xpBefore, before, after, newUnlocks, crates };
   }
 
   function levelProgress(xp = P.xp) {
@@ -267,7 +286,77 @@ const Progress = (() => {
     return { level: l, into: xp - a, need: b - a, frac: (xp - a) / (b - a) };
   }
 
+  // ------------------------------------------------------------------ supply crates (cosmetic loot)
+  const RARITY = {
+    common: { label: 'Common', color: '#b4c2d2', scrap: 10 },
+    rare: { label: 'Rare', color: '#3c9dff', scrap: 25 },
+    epic: { label: 'Epic', color: '#b45cff', scrap: 60 },
+    legendary: { label: 'Legendary', color: '#ffb020', scrap: 150 },
+  };
+  const RAR_ORDER = ['common', 'rare', 'epic', 'legendary'];
+  const CRATES = {
+    supply: { label: 'Supply Crate', odds: { common: 65, rare: 25, epic: 8, legendary: 2 }, craft: 100 },
+    elite: { label: 'Elite Crate', odds: { common: 0, rare: 60, epic: 30, legendary: 10 }, craft: 300 },
+  };
+  const PITY = 10; // at least one Epic or Legendary in every 10 crates
+  const ITEMS = [];
+  const addItems = (rarity, kind, list) => { for (const v of list) ITEMS.push({ id: kind + ':' + v, kind, v, rarity }); };
+  addItems('common', 'emblem', ['xenite', 'credits', 'gear', 'build', 'range', 'repair']);
+  addItems('common', 'title', ['Grunt', 'Rookie', 'Tactician', 'Quartermaster', 'Pathfinder', 'Sapper', 'Sentinel', 'Outrider']);
+  addItems('rare', 'emblem', ['anchor', 'hexa', 'speed']);
+  addItems('rare', 'title', ['Iron Fist', 'Night Owl', 'the Shadow', 'Vanguard', 'Hammer of War']);
+  addItems('rare', 'color', ['teal', 'copper']);
+  addItems('rare', 'accent', ['ice']);
+  addItems('epic', 'emblem', ['flame', 'skull', 'wing', 'diamond']);
+  addItems('epic', 'title', ['Stormbringer', 'the Relentless', 'Kingmaker', 'Iron Tide']);
+  addItems('epic', 'color', ['royal', 'toxicg']);
+  addItems('epic', 'accent', ['toxic', 'magenta']);
+  addItems('legendary', 'emblem', ['crown', 'comet', 'atom']);
+  addItems('legendary', 'title', ['Godslayer', 'the Eternal', 'Architect of Ruin']);
+  addItems('legendary', 'color', ['aurum']);
+  addItems('legendary', 'accent', ['inferno']);
+  function crateItem(kind, v) { return ITEMS.find((i) => i.kind === kind && i.v === v); }
+  function hasItem(kind, v) { return !!(P.items && P.items[kind + ':' + v]); }
+  function itemLabel(it) {
+    if (it.kind === 'emblem') return (EMBLEM_LABEL[it.v] || it.v) + ' emblem';
+    if (it.kind === 'title') return `Title “${it.v}”`;
+    if (it.kind === 'color') return EXTRA_COLORS[it.v][0] + ' nation colour';
+    return ACCENTS[it.v].label + ' interface theme';
+  }
+  function rollRarity(type, rnd = Math.random) {
+    const o = CRATES[type].odds;
+    let r = rnd() * 100;
+    for (const k of RAR_ORDER) { if (r < o[k]) return k; r -= o[k]; }
+    return 'common';
+  }
+  const pick = (arr, rnd = Math.random) => arr[Math.floor(rnd() * arr.length)];
+  // open a crate: returns { item, dup, scrap, pity } or null if none left
+  function openCrate(type) {
+    if (!CRATES[type] || !(P.crates[type] > 0)) return null;
+    P.crates[type]--; P.opened = (P.opened || 0) + 1;
+    let rar = rollRarity(type), pity = false;
+    if (rar === 'epic' || rar === 'legendary') P.pity = 0;
+    else if ((P.pity || 0) + 1 >= PITY) { rar = Math.random() < 0.8 ? 'epic' : 'legendary'; P.pity = 0; pity = true; }
+    else P.pity = (P.pity || 0) + 1;
+    const item = pick(ITEMS.filter((i) => i.rarity === rar));
+    const dup = !!P.items[item.id];
+    const scrap = dup ? RARITY[rar].scrap : 0;
+    if (dup) P.scrap += scrap; else P.items[item.id] = Date.now();
+    save();
+    return { item, dup, scrap, pity };
+  }
+  function craftCrate(type) {
+    const c = CRATES[type];
+    if (!c || P.scrap < c.craft) return false;
+    P.scrap -= c.craft; P.crates[type]++;
+    save();
+    return true;
+  }
+  // random filler items for the opening reel (same odds as the crate, so the reel "feels" honest)
+  function reelItems(type, n) { const out = []; for (let i = 0; i < n; i++) { const r = rollRarity(type); out.push(pick(ITEMS.filter((x) => x.rarity === r))); } return out; }
+
   return {
+    RARITY, RAR_ORDER, CRATES, PITY, ITEMS, itemLabel, openCrate, craftCrate, reelItems, hasItem,
     load, save, reset, get profile() { return P; }, level, levelProgress, levelOf, xpForLevel, rankOf, MAX_LEVEL, RANKS,
     ACH, UNLOCKS, ACCENTS, EXTRA_COLORS, EMBLEM_LABEL, unlockLabel, isUnlocked, lockText, owned, allOf, colorHex, nationColors,
     setCosmetic, emblem, title, setName, applyCosmetics, recordMatch, xpBreakdown, matchContext,
