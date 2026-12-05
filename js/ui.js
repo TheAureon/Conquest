@@ -393,12 +393,12 @@ const UI = (() => {
     document.body.classList.toggle('spectating', !!g.humanDefeated);
     const me = g.humanId, p = g.players[me];
     if (p) {
-      $('#r-credits').textContent = Util.fmt(p.credits);
-      $('#r-cinc').textContent = '+' + p.incomeC.toFixed(1) + '/s';
-      $('#r-xenite').textContent = Util.fmt(p.xenite);
-      $('#r-xinc').textContent = '+' + p.incomeX.toFixed(1) + '/s';
+      $('#r-credits').textContent = Util.short(p.credits);
+      $('#r-cinc').textContent = '+' + Util.rate(p.incomeC) + '/s';
+      $('#r-xenite').textContent = Util.short(p.xenite);
+      $('#r-xinc').textContent = '+' + Util.rate(p.incomeX) + '/s';
       const pu = g.popUsed(me);
-      $('#r-pop').textContent = pu + ' / ' + p.popCap;
+      $('#r-pop').textContent = Util.short(pu) + ' / ' + Util.short(p.popCap);
       $('#res-pop').classList.toggle('full', pu >= p.popCap);
       $('#r-cities').textContent = p.cities;
       $('#r-terr').textContent = (p.terr * 100).toFixed(1) + '%';
@@ -1412,9 +1412,9 @@ const UI = (() => {
       if (mine) h += `<span class="term">${mine}<button class="btn small" data-d="pgive" data-p="${p.id}" ${cd} data-tip="Offer peace and hand them this city">Peace + give city</button></span>`;
       if (theirs) h += `<span class="term">${theirs}<button class="btn small" data-d="ptake" data-p="${p.id}" ${cd} data-tip="Peace only if they hand you this city. They accept when they are losing.">Demand city</button></span>`;
       h += `<button class="btn small" data-d="ppuppet" data-p="${p.id}" ${cd} data-tip="Peace only if they become your puppet state: they follow your wars and pay you 20% of their credit income. They accept only when badly beaten.">${ic('crown')}Demand puppet</button></div>`;
-    } else if (r !== 'war' && p.alive && !(nat.lordOf(p.id) === me) && !nat.isPuppet(me)) {
-      const mine = cityOpts(g, me, 'gift' + p.id);
-      if (mine) h += `<span class="term gift">${mine}<button class="btn small" data-d="gcity" data-p="${p.id}" data-tip="Hand this city over for free — they will like you much more">Gift city</button></span>`;
+    } else if (r !== 'war' && p.alive && !nat.isPuppet(me)) {
+      const mine = cityOpts(g, me, 'gift' + p.id), pup = nat.lordOf(p.id) === me;
+      if (mine) h += `<span class="term gift">${mine}<button class="btn small" data-d="gcity" data-p="${p.id}" data-tip="${pup ? 'Hand this city to your puppet: they still pay you 20% of their income as tribute, and fight your wars' : 'Hand this city over for free — they will like you much more'}">${pup ? 'Gift to puppet' : 'Gift city'}</button></span>`;
     }
     return h;
   }

@@ -241,6 +241,18 @@ ok(N.nat.ascend(0, 'commonwealth') && N.players[0].name === nm0 && N.players[0].
   ok(fm.of === 3 && fm.n === 2 && others[2].unrest === 10 && others[1].unrest === 0 && others[0].unrest === 20, 'Festival all: most restless first, skips cooldowns and the capital, stops when credits run out');
 
 }
+// victory: allies plus each other's puppets win together; gifting to a puppet
+{
+  const V = new Game({ mode: 'conquest', map: { kind: 'random', size: 'medium', style: 'continents', villages: 'normal' }, seed: 8, nationRules: true,
+    players: Array.from({ length: 4 }, (_, i) => ({ name: 'V' + i, color: PLAYER_COLORS[i], type: i ? 'ai' : 'human', difficulty: 'normal' })), startRes: 'normal', dipStart: 'neutral', alliances: true, peaceTime: 0 });
+  V.ais = V.ais.map(() => null);
+  V.dip.set(0, 1, 'alliance'); V.nat.setPuppet(2, 0); V.nat.setPuppet(3, 1);
+  V.dip.set(2, 3, 'peace'); V.dip.set(2, 1, 'peace'); V.dip.set(3, 0, 'peace');
+  const g2 = V.buildings.find((b) => b.isCity && b.owner < 0); V.transferCity(g2, 0);
+  ok(V.dip.giftCity(0, 2, g2.id) && g2.owner === 2, 'you can gift a city to your puppet');
+  V.checkVictory();
+  ok(V.over && V.winners.length === 4 && V.winReason === 'alliance', 'two allies and their puppets win together even when the puppets are not allied with each other');
+}
 // world map regions
 const W8 = new Game({ mode: 'conquest', map: { kind: 'preset', id: 'world' }, seed: 3, nationRules: true, players: Array.from({ length: 8 }, (_, i) => ({ name: 'W' + i, color: PLAYER_COLORS[i], type: 'ai', difficulty: 'normal' })), startRes: 'normal', dipStart: 'neutral', alliances: true, peaceTime: 0 });
 ok(W8.nat.regions.length >= 5, 'world map has regional ascensions: ' + W8.nat.regions.map((r) => r.name).join(', '));

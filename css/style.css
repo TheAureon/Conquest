@@ -509,6 +509,8 @@ details.world summary { cursor: pointer; color: var(--accent); font-weight: 600;
 
 #topbar { min-width: 0; overflow: hidden; }
 .tbtn, .tb-time, .speed, .res { flex-shrink: 0; }
+.tb-res { min-width: 0; flex-shrink: 1; overflow: hidden; } /* resources give way before the buttons do */
+.rval { white-space: nowrap; }
 #orb-label { white-space: nowrap; }
 @media (max-width: 1560px) {
   .tb-brand { display: none; }

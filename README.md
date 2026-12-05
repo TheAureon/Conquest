@@ -135,6 +135,8 @@ A switch in match setup (**on** by default; set it to *Off (classic)* for the or
   - offer peace and give a city;
   - demand one of theirs;
   - demand that they become your **puppet state**: puppets join your wars, pay you 20% of their credit income and can't ascend, and they can declare independence later.
+  - you can **gift cities to your puppets** (Diplomacy → Gift to puppet) to hand them territory you can't hold; they keep paying tribute.
+  - puppets count as part of their overlord's side: when every remaining side is allied, everyone left (puppets included) wins together.
   - Outside war you can gift cities. The AI uses all of this too.
 
 ## Career progression

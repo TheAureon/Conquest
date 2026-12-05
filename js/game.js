@@ -1759,7 +1759,9 @@ class Game {
   checkVictory() {
     if (this.over) return;
     const alive = this.players.filter((p) => p.alive);
-    const allAllied = alive.every((a) => alive.every((b) => this.allied(a.id, b.id)));
+    // puppets stand with their overlord: what counts is whether every remaining side is allied
+    const side = (id) => (this.nat && this.nat.lordOf(id) >= 0 ? this.nat.lordOf(id) : id);
+    const allAllied = alive.every((a) => alive.every((b) => side(a.id) === side(b.id) || this.allied(side(a.id), side(b.id))));
     if (alive.length <= 1 || allAllied) { this.endGame(alive.map((p) => p.id), alive.length <= 1 ? 'conquest' : 'alliance'); return; }
     if (this.mode === 'territory') {
       const goal = (this.cfg.territoryGoal || 50) / 100;

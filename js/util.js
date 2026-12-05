@@ -129,6 +129,16 @@ const Util = (() => {
     return m + ':' + (ss < 10 ? '0' : '') + ss;
   }
   function fmt(n) { return Math.floor(n).toLocaleString('en-US'); }
+  // Compact numbers for tight spots (top bar): 99,999 · 123.4k · 2.35M · 1.20B
+  function short(n) {
+    const a = Math.abs(n), s = n < 0 ? '-' : '';
+    if (a < 100000) return s + Math.floor(a).toLocaleString('en-US');
+    if (a < 1e6) return s + (a / 1e3).toFixed(1) + 'k';
+    if (a < 1e9) return s + (a / 1e6).toFixed(2) + 'M';
+    return s + (a / 1e9).toFixed(2) + 'B';
+  }
+  // income rates: one decimal while small, compact when large
+  function rate(n) { return Math.abs(n) < 1000 ? n.toFixed(1) : short(n); }
 
   class Heap {
     constructor(cap = 4096) { this.idx = new Int32Array(cap); this.pri = new Float32Array(cap); this.size = 0; }
@@ -204,7 +214,7 @@ const Util = (() => {
     }
   }
 
-  return { rng, hash2, valueNoise, fbm, clamp, lerp, dist, angleDiff, turnTo, fmtTime, fmt, Heap, SpatialHash };
+  return { rng, hash2, valueNoise, fbm, clamp, lerp, dist, angleDiff, turnTo, fmtTime, fmt, short, rate, Heap, SpatialHash };
 })();
 
 const Color = (() => {
