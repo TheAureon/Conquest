@@ -1,24 +1,24 @@
 'use strict';
 // Mouse & keyboard: selection, commands, camera, control groups, build placement.
 
-// "Select all ..." groups (the Select menu, ` key). key = the letter that picks it while the menu is open.
+// "Select all ..." groups (the Select menu, ` key).
 const SELECT_GROUPS = [
-  { id: 'units', kind: 'unit', label: 'All units', icon: 'pop', key: 'a', f: () => true },
-  { id: 'army', kind: 'unit', label: 'Army', icon: 'sword', key: 'r', f: (u) => !!u.def.weapon },
-  { id: 'idle', kind: 'unit', label: 'Idle units', icon: 'pause', key: 'i', f: (u) => u.order.type === 'idle' && !u.target && !u.path },
-  { id: 'ground', kind: 'unit', label: 'Ground units', icon: 'flag', key: 'g', f: (u) => !u.air && !u.naval },
-  { id: 'inf', kind: 'unit', label: 'Infantry', icon: 'pop', key: 'f', f: (u) => !u.air && !u.naval && u.def.armor === 'inf' },
-  { id: 'veh', kind: 'unit', label: 'Vehicles', icon: 'bolt', key: 'v', f: (u) => !u.air && !u.naval && u.def.armor !== 'inf' },
-  { id: 'naval', kind: 'unit', label: 'Naval units', icon: 'anchor', key: 'n', f: (u) => u.naval },
-  { id: 'air', kind: 'unit', label: 'Air units', icon: 'wing', key: 'e', f: (u) => u.air },
-  { id: 'builders', kind: 'unit', label: 'Builders', icon: 'build', key: 'b', f: (u) => !!u.def.builder },
-  { id: 'transports', kind: 'unit', label: 'Transports', icon: 'play', key: 't', f: (u) => !!u.def.cargo },
-  { id: 'blds', kind: 'building', label: 'All buildings', icon: 'hexa', key: 'l', f: (b) => !b.isCity },
-  { id: 'cities', kind: 'building', label: 'Cities', icon: 'city', key: 'c', f: (b) => b.isCity },
-  { id: 'prod', kind: 'building', label: 'Production', icon: 'gear', key: 'p', f: (b) => !b.isCity && !!b.def.produces },
-  { id: 'def', kind: 'building', label: 'Defenses', icon: 'shield', key: 'd', f: (b) => !b.isCity && !!b.def.weapon },
-  { id: 'walls', kind: 'building', label: 'Walls, gates & ramps', icon: 'hexa', key: 'w', f: (b) => !b.wallTower && !!(b.def.wall || b.def.ramp) },
-  { id: 'eco', kind: 'building', label: 'Economy', icon: 'credits', key: 'k', f: (b) => !!(b.def.incC || b.def.incX) },
+  { id: 'units', kind: 'unit', label: 'All units', icon: 'pop', f: () => true },
+  { id: 'army', kind: 'unit', label: 'Army', icon: 'sword', f: (u) => !!u.def.weapon },
+  { id: 'idle', kind: 'unit', label: 'Idle units', icon: 'pause', f: (u) => u.order.type === 'idle' && !u.target && !u.path },
+  { id: 'ground', kind: 'unit', label: 'Ground units', icon: 'flag', f: (u) => !u.air && !u.naval },
+  { id: 'inf', kind: 'unit', label: 'Infantry', icon: 'pop', f: (u) => !u.air && !u.naval && u.def.armor === 'inf' },
+  { id: 'veh', kind: 'unit', label: 'Vehicles', icon: 'bolt', f: (u) => !u.air && !u.naval && u.def.armor !== 'inf' },
+  { id: 'naval', kind: 'unit', label: 'Naval units', icon: 'anchor', f: (u) => u.naval },
+  { id: 'air', kind: 'unit', label: 'Air units', icon: 'wing', f: (u) => u.air },
+  { id: 'builders', kind: 'unit', label: 'Builders', icon: 'build', f: (u) => !!u.def.builder },
+  { id: 'transports', kind: 'unit', label: 'Transports', icon: 'play', f: (u) => !!u.def.cargo },
+  { id: 'blds', kind: 'building', label: 'All buildings', icon: 'hexa', f: (b) => !b.isCity },
+  { id: 'cities', kind: 'building', label: 'Cities', icon: 'city', f: (b) => b.isCity },
+  { id: 'prod', kind: 'building', label: 'Production', icon: 'gear', f: (b) => !b.isCity && !!b.def.produces },
+  { id: 'def', kind: 'building', label: 'Defenses', icon: 'shield', f: (b) => !b.isCity && !!b.def.weapon },
+  { id: 'walls', kind: 'building', label: 'Walls, gates & ramps', icon: 'hexa', f: (b) => !b.wallTower && !!(b.def.wall || b.def.ramp) },
+  { id: 'eco', kind: 'building', label: 'Economy', icon: 'credits', f: (b) => !!(b.def.incC || b.def.incX) },
 ];
 
 class Input {
@@ -326,6 +326,7 @@ class Input {
     // Escape closes windows everywhere, including the main menu
     if (k === 'Escape' && UI.isModalOpen() && UI.getModalKind() !== 'end' && (!this.active() || !this.mode)) { UI.closeModal(); return; }
     if (!this.active()) return;
+    if (UI.selectMenuOpen() && !UI.isModalOpen() && (k === 'Escape' || k === '`' || k === '~')) { e.preventDefault(); UI.toggleSelectMenu(false); return; }
     if (['F1', 'F2', 'F3', 'F4', 'F10', 'Tab'].includes(k)) e.preventDefault();
     if ((k === 'z' || k === 'Z') && !e.ctrlKey && !e.metaKey && !UI.isModalOpen()) {
       // Z: cancel what you're doing, or deselect
@@ -338,10 +339,6 @@ class Input {
       if (UI.isModalOpen()) { if (UI.getModalKind() !== 'end') UI.closeModal(); return; }
       if (this.sel.size) { this.setSelection([]); return; }
       UI.openPause(); return;
-    }
-    if (UI.selectMenuOpen() && !UI.isModalOpen()) {
-      if (k === 'Escape' || k === '`' || k === '~') { e.preventDefault(); UI.toggleSelectMenu(false); return; }
-      if (k.length === 1 && !e.ctrlKey && !e.metaKey && UI.selectMenuKey(k.toLowerCase(), e.shiftKey)) { e.preventDefault(); return; }
     }
     if ((k === '`' || k === '~') && !UI.isModalOpen()) { e.preventDefault(); UI.toggleSelectMenu(); return; }
     if ((k === 'a' || k === 'A') && (e.ctrlKey || e.metaKey) && !UI.isModalOpen()) { e.preventDefault(); this.selectAll('units', e.shiftKey); return; }

@@ -1012,15 +1012,15 @@ const UI = (() => {
     const g = App.game, inp = App.input, me = g.humanId, el = $('#selmenu');
     if (!g || me < 0) return;
     const onScr = !!settings.selOnScreen;
-    const row = (what, icon, label, key) => {
+    const row = (what, icon, label) => {
       const n = inp.matching(what, onScr).length;
-      return `<button class="sm-item ${n ? '' : 'none'}" data-sel="${what}">${ic(icon)}<span>${label}</span><b>${n}</b>${key ? `<kbd>${key.toUpperCase()}</kbd>` : ''}</button>`;
+      return `<button class="sm-item ${n ? '' : 'none'}" data-sel="${what}">${ic(icon)}<span>${label}</span><b>${n}</b></button>`;
     };
     let h = `<div class="sm-head">${ic('target')}<span>Select all</span><label class="sm-opt"><input type="checkbox" id="sm-onscreen" ${onScr ? 'checked' : ''}> Only on screen</label></div>`;
     h += '<div class="sm-cols"><div class="sm-col"><div class="sm-title">Units</div>';
-    for (const gr of SELECT_GROUPS.filter((x) => x.kind === 'unit')) h += row(gr.id, gr.icon, gr.label, gr.key);
+    for (const gr of SELECT_GROUPS.filter((x) => x.kind === 'unit')) h += row(gr.id, gr.icon, gr.label);
     h += '</div><div class="sm-col"><div class="sm-title">Buildings</div>';
-    for (const gr of SELECT_GROUPS.filter((x) => x.kind === 'building')) h += row(gr.id, gr.icon, gr.label, gr.key);
+    for (const gr of SELECT_GROUPS.filter((x) => x.kind === 'building')) h += row(gr.id, gr.icon, gr.label);
     h += '</div></div>';
     // every type you own
     const ut = {}, bt = {};
@@ -1030,17 +1030,11 @@ const UI = (() => {
     const chipRow = (map, pre, names) => Object.keys(map).map((t) => `<button class="sm-type" data-sel="${pre}${t}" data-tip="All your ${esc(names(t))}"><img src="${Sprites.icon(t, col, 30)}"><b>${map[t]}</b></button>`).join('');
     if (Object.keys(ut).length) h += `<div class="sm-title">By unit type</div><div class="sm-types">${chipRow(ut, 'unit:', (t) => UNITS[t].name)}</div>`;
     if (Object.keys(bt).length) h += `<div class="sm-title">By building type</div><div class="sm-types">${chipRow(bt, 'bld:', (t) => (t === 'city' ? 'cities' : BUILDINGS[t].name))}</div>`;
-    h += `<div class="sm-foot">Press a letter to pick · <kbd>Shift</kbd> adds to the selection · <kbd>Ctrl</kbd>+<kbd>A</kbd> all units · <kbd>Tab</kbd> army</div>`;
+    h += `<div class="sm-foot"><kbd>Shift</kbd>+click adds to the selection · <kbd>Ctrl</kbd>+<kbd>A</kbd> all units · <kbd>Tab</kbd> army</div>`;
     el.innerHTML = h;
     const btn = $('#select-btn').getBoundingClientRect();
     el.style.top = Math.round(btn.bottom + 6) + 'px';
     el.style.left = Math.round(Math.max(8, Math.min(window.innerWidth - el.offsetWidth - 8, btn.left + btn.width / 2 - el.offsetWidth / 2))) + 'px';
-  }
-  function selectMenuKey(k, shift) {
-    const gr = SELECT_GROUPS.find((x) => x.key === k);
-    if (!gr) return false;
-    if (App.input.selectAll(gr.id, shift, !!settings.selOnScreen)) toggleSelectMenu(false);
-    return true;
   }
   function getModalKind() { return modalKind; }
   const closeBtn = (id) => `<button class="iconbtn" id="${id}" data-tip="Close (Esc)">${ic('close')}</button>`;
@@ -1132,7 +1126,7 @@ const UI = (() => {
         <tr><td><kbd>U</kbd> · <kbd>G</kbd> · <kbd>Del</kbd></td><td>Grow city · Unload · Demolish</td></tr>
         <tr><td><kbd>Ctrl</kbd>+<kbd>1–9</kbd> / <kbd>1–9</kbd></td><td>Save / recall a group</td></tr>
         <tr><td><kbd>Tab</kbd> · <kbd>H</kbd> · <kbd>Space</kbd></td><td>Army · Capital · Last alert</td></tr>
-        <tr><td><kbd>\`</kbd> then a letter · <kbd>Ctrl</kbd>+<kbd>A</kbd></td><td>Select all of a kind (units, infantry, air, cities, barracks…) · All units</td></tr>
+        <tr><td><kbd>\`</kbd> · <kbd>Ctrl</kbd>+<kbd>A</kbd></td><td>Select menu (all units, infantry, air, cities, barracks…) · All units</td></tr>
         <tr><td><kbd>[ ]</kbd> · <kbd>Backspace</kbd></td><td>Rotate in steps · Reset camera</td></tr>
         <tr><td><kbd>F2</kbd> · <kbd>F3</kbd> · <kbd>F4</kbd></td><td>Research · Diplomacy · Nation</td></tr>
         <tr><td><kbd>P</kbd> · <kbd>Esc</kbd></td><td>Pause · Menu</td></tr>
@@ -1748,6 +1742,6 @@ const UI = (() => {
     init, showScreen, onGameStart, openCareer, renderBadge, update, onEvent, cardKey, flashHint, setHint, note, settings,
     openResearch, openDiplomacy, openNation, openPause, openHelp, closeModal, isModalOpen, getModalKind, confirm,
     resetCard: () => { cardSig = ''; selSig = null; },
-    selectMenuOpen, toggleSelectMenu, selectMenuKey,
+    selectMenuOpen, toggleSelectMenu,
   };
 })();

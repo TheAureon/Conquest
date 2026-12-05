@@ -385,7 +385,6 @@ input[type=range] { accent-color: var(--accent); }
 #selmenu .sm-item .ic { width: 15px; height: 15px; color: var(--accent); flex: none; }
 #selmenu .sm-item span { flex: 1; }
 #selmenu .sm-item b { min-width: 22px; text-align: right; color: #dfe6ee; }
-#selmenu .sm-item kbd { font-size: 11px; }
 #selmenu .sm-item.none { opacity: .4; }
 #selmenu .sm-types { display: flex; flex-wrap: wrap; gap: 4px; }
 #selmenu .sm-type { position: relative; width: 42px; height: 42px; background: rgba(20,32,48,.8); border: 1px solid var(--line); cursor: pointer; padding: 0; }

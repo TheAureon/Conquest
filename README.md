@@ -37,7 +37,7 @@ Open `index.html` in a modern browser with WebGL. There's no build step, no inst
   - In Territory mode you build inside your hexagon borders.
 - **Training**: click a unit in the build bar and it's trained at the building you have selected (the least busy one if you selected several). With no producer selected, it goes to your least-busy building that makes it.
 - **Commanding**: select units (drag a box), then **left-click** the ground to move or an enemy to attack. Units fight anything they meet on the way. Right-click works too.
-- **Select all**: the **Select** button (or the `` ` `` key) opens a menu to grab everything of a kind at once: all units, army, idle units, ground units, infantry, vehicles, naval, air, builders, transports; all buildings, cities, production buildings, defenses, walls/gates/ramps, economy; or any single unit or building type you own. While it's open, a letter picks a group, Shift adds to your selection, and "Only on screen" limits it to what you can see. `Ctrl+A` selects all units.
+- **Select all**: the **Select** button (or the `` ` `` key) opens a menu to grab everything of a kind at once: all units, army, idle units, ground units, infantry, vehicles, naval, air, builders, transports; all buildings, cities, production buildings, defenses, walls/gates/ramps, economy; or any single unit or building type you own. Click a group to select it (Shift+click adds to your selection); "Only on screen" limits it to what you can see. All other keys (WASD, Z, Q/E…) keep working as usual while the menu is open. `Ctrl+A` selects all units.
 - **Economy**:
   - **Credits** come from cities, Farms, Gold Mines (on gold deposits) and trade with your treaty partners.
   - **Xenite** comes from Extractors on purple crystals, Offshore Oil Rigs at sea, and a trickle from cities.
@@ -155,7 +155,7 @@ Progress carries over between matches (saved in your browser). Nothing here chan
 | Mouse wheel | Zoom |
 | `[` `]`, PgUp/PgDn, Shift+middle-drag | Rotate the camera (`Backspace` resets) |
 | `Space` / `H` / `Tab` | Last alert / capital / select army |
-| `` ` `` then a letter / `Ctrl+A` | Select all of a kind / select all units |
+| `` ` `` / `Ctrl+A` | Select menu / select all units |
 | `G` | Unload a selected transport |
 | `F2` / `F3` / `F10` / `P` | Research / Diplomacy / Menu / Pause |
 
