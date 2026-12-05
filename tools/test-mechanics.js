@@ -284,6 +284,15 @@ ok(back && back.type === 'wall' && back.built, 'cancelling an unfinished wall to
   const r2 = U.cmdUpgradeMany(0, cs.map((c) => c.id));
   ok(cs.every((c) => c.upgrade || !U.upgradeInfo(c)), 'Grow all: with enough money every selected city grows (' + r2.n + ' more)');
 }
+// population cap has no hard limit
+{
+  const P = mk('conquest'); P.ais = [null, null];
+  const pc = P.ent(P.players[0].capitalId);
+  let k = 0;
+  for (let r = 2; r < 14 && k < 30; r++) for (const [c, rw] of HEX.ring(pc.col, pc.row, r)) if (k < 30 && P.canPlace(0, 'depot', c, rw)) { P.placeBuilding('depot', 0, c, rw, true); k++; }
+  P.updateEconomy();
+  ok(k === 30 && P.players[0].popCap > 200, 'population cap keeps growing past 200 with more depots (' + P.players[0].popCap + ')');
+}
 // water
 ok(TERRAIN[T.SHALLOW].ground === 0 && TERRAIN[T.FORD].ground > 0 && !TERRAIN[T.FORD].land, 'shallow water is not walkable; fords are (and count as water for harbors)');
 for (const style of ['continents', 'lakes', 'highlands', 'islands']) {

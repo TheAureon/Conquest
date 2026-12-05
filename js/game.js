@@ -322,7 +322,7 @@ class Game {
       if (!p.alive) { p.incomeC = p.incomeX = 0; p.cities = 0; p.power = 0; continue; }
       p.incomeC = (p._c + this.dip.treatyCount(p.id) * 0.6) * p.incomeMult;
       p.incomeX = p._x * p.incomeMult;
-      p.popCap = Math.min(200, p._pop + (p.techs.has('logistics') ? 10 : 0));
+      p.popCap = p._pop + (p.techs.has('logistics') ? 10 : 0); // no hard limit: every depot and city level counts
       p.cities = p._cities;
       if (this.nat) this.nat.adjustIncome(p, this.dip.treatyCount(p.id));
       p.power = p._power;

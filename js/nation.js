@@ -127,7 +127,7 @@ class Nation {
     c += treaties * 0.6 * (gv.trade || 1);
     p.incomeC = c * p.incomeMult;
     p.incomeX = p._x * this.ascBonus(p.id, 'xen') * Math.min(1, this.stabIncome(p.id)) * p.incomeMult;
-    if (gv.pop) p.popCap = Math.min(200, Math.round(p.popCap * gv.pop));
+    if (gv.pop) p.popCap = Math.round(p.popCap * gv.pop);
   }
   // Puppets send part of their credit income to their overlord.
   applyTribute() {
