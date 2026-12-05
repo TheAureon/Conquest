@@ -1140,7 +1140,7 @@ const UI = (() => {
  ${card('build', 'Walls & defenses', 'In the Defense tab, drag to build <b>Walls</b>; <b>Gates</b> let only you and allies through. Build a <b>Ramp</b> next to a wall and your infantry can stand on top (+1 range, less damage). Turrets, Missile Defense and hidden Mines guard your borders. Buildings below half health burn until repaired.')}
         ${card('diplomacy', 'Ships & transports', 'Build a <b>Harbor</b> on the coast for boats. Builder Boats claim offshore oil. Select units and click a Transporter, Helicopter or Barge to board; press <kbd>G</kbd> to unload.')}
         ${card('research', 'Research', 'Build a Research Lab and press <kbd>F2</kbd> to unlock tanks, aircraft, plasma weapons, Titan Walkers and Orbital Strikes.')}
-        ${card('crown', 'Nation rules', 'When on (match setup), open Nation with <kbd>F4</kbd>: pick a government, set taxes, keep <b>stability</b> up (victories raise it) so the <b>unrest</b> of each city stays low (at 100 a city breaks away, sometimes as a new nation), move your capital, trade xenite on the world market and <b>Ascend</b> into a grander nation. In Diplomacy you can trade cities for peace and turn beaten rivals into <b>puppet states</b>.')}
+        ${card('crown', 'Nation rules', 'When on (match setup), open Nation with <kbd>F4</kbd>: pick a government, set taxes, keep <b>stability</b> up (victories raise it) so the <b>unrest</b> of each city stays low (at 100 a city breaks away, sometimes as a new nation), move your capital, trade xenite on the world market and <b>Ascend</b> for permanent bonuses. In Diplomacy you can trade cities for peace and turn beaten rivals into <b>puppet states</b>.')}
       </div>
       <div class="help-cols"><div>
       <h3>Mouse</h3>
@@ -1281,7 +1281,7 @@ const UI = (() => {
         return `<div class="gov ${on ? 'on' : ''} ${!on && gcd > 0 ? 'cool' : ''}" data-gov="${k}"><div class="gov-h">${ic(G.icon)}<b>${G.name}</b>${on ? `<span class="tstate good">${ic('check')}Current</span>` : ''}</div><small>${G.desc}</small><ul>${G.fx.map((f) => `<li>${f}</li>`).join('')}</ul></div>`;
       }).join('')}</div></section>`;
       // ascensions
-      html += `<section class="nat-card span3"><h3 class="sect">${ic('crown')} Ascensions <small>reach a goal to re-form your nation with a grander name and a permanent bonus</small></h3>${n.overlord >= 0 ? `<p class="mh-help warnbox">${ic('warn')}Puppet states cannot ascend. Declare independence in Diplomacy first.</p>` : ''}<div class="asc-list">${nat.ascensions.map((a) => {
+      html += `<section class="nat-card span3"><h3 class="sect">${ic('crown')} Ascensions <small>reach a goal to re-form your nation for a permanent bonus</small></h3>${n.overlord >= 0 ? `<p class="mh-help warnbox">${ic('warn')}Puppet states cannot ascend. Declare independence in Diplomacy first.</p>` : ''}<div class="asc-list">${nat.ascensions.map((a) => {
         const done = n.asc.includes(a.id), [v, nn] = nat.ascProgress(me, a), ready = nat.canAscend(me, a.id);
         return `<div class="asc ${done ? 'done' : ready ? 'ready' : ''} ${a.region ? 'region' : ''}"><div class="asc-h">${ic(a.region ? 'land' : 'crown')}<b>${esc(a.name)}</b></div><small>${esc(a.goal)}</small><em>${esc(a.fx)}</em>
           <div class="ap"><i style="width:${Math.round(v / nn * 100)}%"></i></div><div class="asc-f">${done ? `<span class="tstate good">${ic('check')}Ascended</span>` : ready ? `<button class="btn small primary" data-asc="${a.id}">${ic('crown')}Ascend</button>` : `<span>${v} / ${nn}</span>`}</div></div>`;
