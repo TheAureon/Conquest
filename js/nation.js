@@ -218,6 +218,15 @@ class Nation {
     return { ok: true };
   }
 
+  // Festivals in several cities, most restless first, as far as the money goes.
+  festivalMany(pid, ids) {
+    const list = ids.map((id) => this.g.ent(id)).filter((c) => c && !c.dead && c.isCity && c.owner === pid && !c.capital && (c.unrest || 0) >= 1 && this.festivalCooldown(c) <= 0);
+    list.sort((a, b) => b.unrest - a.unrest);
+    let n = 0;
+    for (const c of list) if (this.festival(pid, c.id).ok) n++;
+    return { n, of: list.length };
+  }
+
   // Military success: kills, captures and eliminations lift stability (decays slowly).
   victory(pid, v) {
     if (pid < 0) return;

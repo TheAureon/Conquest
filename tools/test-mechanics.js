@@ -235,6 +235,11 @@ ok(N.nat.ascend(0, 'commonwealth') && N.players[0].name === nm0 && N.players[0].
   ok(fr.ok && c.unrest === 50 && pl.credits === 1000 - E.nat.festivalCost(c), 'Festival cuts a city unrest by 30 for credits');
   ok(!E.nat.festival(0, c.id).ok, 'Festivals have a cooldown per city');
   ok(!E.nat.festival(0, cap.id).ok, 'no festivals needed in the capital');
+  const others = far.slice(1, 5); others.forEach((x, i) => { x.unrest = 20 + i * 10; }); others[3].festT = E.time;
+  pl.credits = E.nat.festivalCost(others[2]) + E.nat.festivalCost(others[1]) + 1;
+  const fm = E.nat.festivalMany(0, others.map((x) => x.id).concat([cap.id]));
+  ok(fm.of === 3 && fm.n === 2 && others[2].unrest === 10 && others[1].unrest === 0 && others[0].unrest === 20, 'Festival all: most restless first, skips cooldowns and the capital, stops when credits run out');
+
 }
 // world map regions
 const W8 = new Game({ mode: 'conquest', map: { kind: 'preset', id: 'world' }, seed: 3, nationRules: true, players: Array.from({ length: 8 }, (_, i) => ({ name: 'W' + i, color: PLAYER_COLORS[i], type: 'ai', difficulty: 'normal' })), startRes: 'normal', dipStart: 'neutral', alliances: true, peaceTime: 0 });
@@ -341,6 +346,26 @@ ok(back && back.type === 'wall' && back.built, 'cancelling an unfinished wall to
   ok(n === 2 && pl.popUnits === pop0 && tr.dead && rf.dead && !Q.units.includes(tr), 'retiring a transport retires it and the units aboard, freeing their population');
   ok(Math.abs(pl.credits - c0 - (120 + 60) * 0.25) < 0.01 && pl.stats.losses === losses, 'retiring refunds 25% and does not count as a loss');
   ok(Q.cmdRetire(1, [Q.units.find((u) => u.owner === 0).id]) === 0, 'you cannot retire units of another nation');
+}
+// "do all" bulk commands
+{
+  const D = mk('conquest'); D.ais = [null, null];
+  const dc = D.ent(D.players[0].capitalId);
+  const sp = []; for (let r = 2; r < 7 && sp.length < 3; r++) for (const [c, rw] of HEX.ring(dc.col, dc.row, r)) if (sp.length < 3 && D.canPlace(0, 'barracks', c, rw)) sp.push([c, rw]);
+  const bs = sp.map(([c, rw]) => D.placeBuilding('barracks', 0, c, rw, true));
+  D.players[0].credits = 5000;
+  const te = D.cmdTrainEach(0, 'rifleman', bs.map((b) => b.id).concat([dc.id]));
+  ok(te.n === 3 && bs.every((b) => b.queue.length === 1) && !dc.queue.length, 'Train in each: one rifleman queued in every selected barracks (and none in the city)');
+  const cr = D.players[0].credits, pq = D.players[0].popQueued;
+  ok(D.cmdClearQueues(0, bs.map((b) => b.id)) === 3 && bs.every((b) => !b.queue.length) && D.players[0].credits === cr + 180 && D.players[0].popQueued === pq - 3, 'Clear queues: cancels all training with a refund');
+  bs[0].hp = bs[0].maxHp * 0.5; bs[1].hp = bs[1].maxHp * 0.3;
+  const rr = D.cmdRepairMany(0, bs.map((b) => b.id));
+  const engs = D.units.filter((u) => u.owner === 0 && u.type === 'engineer');
+  ok(rr.of === 2 && rr.n === engs.length && engs.every((e) => e.order.type === 'repair' && (e.order.target === bs[0] || e.order.target === bs[1])) && engs.some((e) => e.order.target === bs[0]) && engs.some((e) => e.order.target === bs[1]), 'Repair all: free engineers spread over every damaged building');
+  const hs = []; for (let r = 2; r < 7 && !hs.length; r++) for (const [c, rw] of HEX.ring(dc.col, dc.row, r)) if (!hs.length && D.canPlace(0, 'hospital', c, rw)) hs.push(D.placeBuilding('hospital', 0, c, rw, true));
+  const hurt = D.units.filter((u) => u.owner === 0 && u.type === 'rifleman');
+  hurt[0].hp = 10;
+  ok(D.cmdToHospital(0, hurt.map((u) => u.id)) === 1 && hurt[0].order.type === 'move' && hurt[1].order.type !== 'move', 'To Hospital: only damaged units are sent to the Hospital');
 }
 // water
 ok(TERRAIN[T.SHALLOW].ground === 0 && TERRAIN[T.FORD].ground > 0 && !TERRAIN[T.FORD].land, 'shallow water is not walkable; fords are (and count as water for harbors)');

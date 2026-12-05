@@ -149,7 +149,9 @@ const UI = (() => {
     onPress($('#card'), (e) => {
       const b = e.target.closest('.cbtn');
       if (!b || b.classList.contains('empty')) return;
+      cardShift = !!e.shiftKey;
       runSlot(+b.dataset.i);
+      cardShift = false;
     });
     $('#card').addEventListener('mousemove', (e) => {
       const b = e.target.closest('.cbtn');
@@ -700,11 +702,16 @@ const UI = (() => {
         const cnt = g.buildings.reduce((n, b) => n + (b.owner === me && !b.dead ? b.queue.filter((q) => q.type === type).length : 0), 0);
         slots[i] = {
           key, icon: Sprites.icon(type, p.color), title: def.name, label: SHORT[type] || def.name,
-          desc: unitStatsDesc(def) + `<div class="tt-note">Trained at the ${prodName} you have selected (otherwise your least busy one). New units walk to its rally point.</div>`,
+          desc: unitStatsDesc(def) + `<div class="tt-note">Trained at the ${prodName} you have selected (otherwise your least busy one). New units walk to its rally point. Shift+click with several buildings selected: one in each.</div>`,
           cost: def.cost, pop: def.pop, time: def.buildTime, locked, poor: !g.canAfford(me, def.cost), count: cnt || '',
           action: () => {
             if (locked) { flashHint(locked); Sound.play('error'); return; }
             const selB = inp.selected().filter((e) => e.kind === 'building' && e.owner === me).map((e) => e.id);
+            if ((cardShift || inp.keys.has('Shift')) && selB.length > 1) {
+              const r = g.cmdTrainEach(me, type, selB);
+              if (!r.n) { flashHint(r.reason || 'None of the selected buildings can train that'); Sound.play('error'); } else { Sound.play('build'); flashHint(`Queued ${r.n} × ${def.name} — one in each building${r.reason ? ' (' + r.reason.toLowerCase() + ' for the rest)' : ''}`, 2); }
+              return;
+            }
             const r = g.cmdTrainAny(me, type, selB);
             if (!r.ok) { flashHint(r.reason || 'Cannot train'); Sound.play('error'); } else Sound.play('build');
           },
@@ -780,8 +787,55 @@ const UI = (() => {
     }, 'Retire');
   }
 
+  // Actions for several selected buildings at once.
+  function multiBuildingActions(own) {
+    const g = App.game, me = g.humanId, p = g.players[me], acts = [];
+    const ids = own.map((b) => b.id);
+    const cities = own.filter((e) => e.isCity);
+    if (cities.length) {
+      const can = cities.filter((c) => g.growable(me, c));
+      const cost = can.reduce((t, c) => { const k = g.upgradeInfo(c).cost; t.c += k.c; t.x += k.x || 0; return t; }, { c: 0, x: 0 });
+      const cheapest = can.length ? Math.min(...can.map((c) => g.upgradeInfo(c).cost.c)) : 0;
+      acts.push({ icon: 'upgrade', key: 'U', primary: true, label: `Grow all (${can.length})`, cost, disabled: !can.length || p.credits < cheapest,
+        title: can.length ? `Grow every selected city that can grow (${can.length} of ${cities.length}), cheapest first, as far as your resources go.` : 'None of these cities can grow right now (max level, already growing, or research needed).',
+        action: () => {
+          const r = g.cmdUpgradeMany(me, ids);
+          if (!r.n) { flashHint('Not enough resources to grow any of them'); Sound.play('error'); return; }
+          Sound.play('build');
+          flashHint(r.n < r.of ? `Growing ${r.n} of ${r.of} cities — not enough resources for the rest` : `Growing ${r.n} cit${r.n > 1 ? 'ies' : 'y'}`, 2);
+        } });
+      if (g.nat) {
+        const rest = cities.filter((c) => !c.capital && (c.unrest || 0) >= 1 && g.nat.festivalCooldown(c) <= 0);
+        const fc = rest.reduce((t, c) => t + g.nat.festivalCost(c), 0);
+        acts.push({ icon: 'star', label: `Festival all (${rest.length})`, cost: { c: fc, x: 0 }, disabled: !rest.length || p.credits < Math.min(...rest.map((c) => g.nat.festivalCost(c))),
+          title: rest.length ? `Hold a festival in every selected city with unrest (${rest.length}), most restless first, as far as your credits go: unrest −${NATION.festivalCut} each.` : 'No selected city has unrest, or their festivals are on cooldown.',
+          action: () => {
+            const r = g.nat.festivalMany(me, ids);
+            if (!r.n) { flashHint('Not enough credits'); Sound.play('error'); return; }
+            Sound.play('complete'); flashHint(r.n < r.of ? `Festivals in ${r.n} of ${r.of} cities — not enough credits for the rest` : `Festivals in ${r.n} cit${r.n > 1 ? 'ies' : 'y'}`, 2);
+          } });
+      }
+    }
+    const dmg = own.filter((b) => !b.built || b.hp < b.maxHp);
+    if (dmg.length) acts.push({ icon: 'repair', label: `Repair all (${dmg.length})`, title: 'Send your nearest free Engineers to repair or finish every damaged or unfinished building selected',
+      action: () => {
+        const r = g.cmdRepairMany(me, ids);
+        if (!r.n) { flashHint('No free Engineers — they are all busy building'); Sound.play('error'); } else { Sound.play('move'); flashHint(`${r.n} Engineer${r.n > 1 ? 's' : ''} on the way`, 1.5); }
+      } });
+    const queued = own.reduce((t, b) => t + (b.queue ? b.queue.length : 0), 0);
+    if (queued) acts.push({ icon: 'cancel', label: `Clear queues (${queued})`, title: 'Cancel everything being trained in the selected buildings (full refund)',
+      action: () => { const n = g.cmdClearQueues(me, ids); Sound.play('click'); flashHint(`Cancelled ${n} unit${n > 1 ? 's' : ''} — refunded`, 1.5); } });
+    const labs = own.filter((b) => b.type === 'lab' && b.research);
+    if (labs.length) acts.push({ icon: 'cancel', label: `Cancel research (${labs.length})`, title: 'Cancel research in the selected labs (full refund)', action: () => { for (const l of labs) g.cmdCancelResearch(me, l.id); Sound.play('click'); } });
+    const dem = own.filter((b) => !b.isCity);
+    if (dem.length) acts.push({ icon: 'trash', label: `Demolish all (${dem.length})`, title: 'Destroy every selected building except cities (unfinished ones refund 75%)',
+      action: () => confirm(`Demolish <b>${dem.length}</b> building${dem.length > 1 ? 's' : ''}?`, () => { for (const b of dem) g.cmdDemolish(me, b.id); Sound.play('click'); }, 'Demolish') });
+    return acts;
+  }
+
   // ---------------------------------------------------------------- selection actions (Stop, Grow, Unload…)
   let selActions = [];
+  let cardShift = false; // was the build-bar button Shift+clicked?
   function buildSelActions(sel) {
     const g = App.game, me = g.humanId, inp = App.input;
     const acts = [];
@@ -796,10 +850,14 @@ const UI = (() => {
         if (!g.cmdUnload(me, transports.map((t) => t.id))) { flashHint('No room to unload here — move next to open land'); Sound.play('error'); } else Sound.play('move');
       } });
       if (units.some((u) => u.def.builder)) acts.push({ icon: 'repair', label: 'Repair', title: 'Click a damaged or unfinished building to repair or help build it', action: () => inp.setMode('repair') });
+      const hurt = units.filter((u) => !u.air && !u.naval && u.hp < u.maxHp);
+      if (hurt.length && g.buildings.some((b) => !b.dead && b.built && b.owner === me && b.def.healAura)) acts.push({ icon: 'peace', label: `To Hospital (${hurt.length})`, title: 'Send the damaged units to your nearest Hospital to heal',
+        action: () => { const n = g.cmdToHospital(me, units.map((u) => u.id)); Sound.play('move'); flashHint(`${n} unit${n > 1 ? 's' : ''} heading to a Hospital`, 1.5); } });
       acts.push({ icon: 'trash', label: 'Retire', title: 'Disband the selected units (Delete): frees their population and refunds 25% of their cost', action: () => retireUnits(units) });
       return acts;
     }
-    // several cities selected: grow them all at once
+    // several buildings selected: "do all" actions
+    if (own.length > 1) return multiBuildingActions(own);
     const cities = own.filter((e) => e.isCity);
     if (cities.length > 1) {
       const can = cities.filter((c) => g.growable(me, c));

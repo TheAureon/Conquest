@@ -781,6 +781,59 @@ class Game {
     return { ok: true };
   }
 
+  // ---- bulk commands for multi-selections ("do all")
+  // Queue one `type` in every listed building that can make it. Returns how many were queued.
+  cmdTrainEach(pid, type, ids) {
+    let n = 0, reason = null;
+    for (const id of ids) {
+      const b = this.ent(id);
+      if (!b || !(b.def.produces || []).includes(type)) continue;
+      const r = this.cmdTrain(pid, id, type);
+      if (r.ok) n++; else if (r.reason) reason = r.reason;
+    }
+    return { n, reason };
+  }
+  // Send the nearest free builders to every damaged or unfinished building in the list (one each, then spread the rest).
+  cmdRepairMany(pid, ids) {
+    const need = ids.map((id) => this.ent(id)).filter((b) => b && !b.dead && b.kind === 'building' && b.owner === pid && (!b.built || b.hp < b.maxHp));
+    if (!need.length) return { n: 0, of: 0 };
+    const free = this.units.filter((u) => !u.dead && u.owner === pid && u.def.builder && !u.naval && u.order.type !== 'build' && u.order.type !== 'repair');
+    let n = 0;
+    for (let k = 0; free.length && k < need.length * 3; k++) {
+      const b = need[k % need.length];
+      free.sort((a, c) => Math.hypot(a.x - b.x, a.y - b.y) - Math.hypot(c.x - b.x, c.y - b.y));
+      const e = free.find((u) => b.built || u.def.builds.includes(b.type));
+      if (!e) continue;
+      free.splice(free.indexOf(e), 1);
+      this.assignBuild(e, b); n++;
+    }
+    return { n, of: need.length };
+  }
+  // Cancel everything queued in the listed buildings (full refund).
+  cmdClearQueues(pid, ids) {
+    let n = 0;
+    for (const id of ids) {
+      const b = this.ent(id);
+      if (!b || b.owner !== pid || !b.queue) continue;
+      while (b.queue.length) { this.cmdCancel(pid, id, b.queue.length - 1); n++; }
+    }
+    return n;
+  }
+  // Send damaged units to the nearest Hospital.
+  cmdToHospital(pid, ids) {
+    const hs = this.buildings.filter((b) => !b.dead && b.built && b.owner === pid && b.def.healAura);
+    if (!hs.length) return -1;
+    let n = 0;
+    for (const u of this.ownedUnits(pid, ids)) {
+      if (u.air || u.naval || u.hp >= u.maxHp) continue;
+      const h = hs.reduce((a, b) => (Math.hypot(b.x - u.x, b.y - u.y) < Math.hypot(a.x - u.x, a.y - u.y) ? b : a));
+      const ang = this.rng() * Math.PI * 2;
+      this.cmdMove(pid, [u.id], h.x + Math.cos(ang) * TILE * 2.2, h.y + Math.sin(ang) * TILE * 2.2);
+      n++;
+    }
+    return n;
+  }
+
   cmdCancel(pid, bId, idx) {
     const b = this.ent(bId);
     if (!b || b.owner !== pid || idx < 0 || idx >= b.queue.length) return;
