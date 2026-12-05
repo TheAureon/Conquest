@@ -13,8 +13,8 @@ const GOVS = {
     fx: ['Units train 25% faster', '+15% population cap', '−5% credit income'] },
   junta: { name: 'Junta', icon: 'war', desc: 'Military rule. Hits harder, and does not tire of war.', dmg: 1.1, exhaust: 0.5, stab: -4, opinion: -10,
     fx: ['+10% weapon damage', 'War exhaustion builds 50% slower', '−4 stability', 'Other nations like you less'] },
-  dominion: { name: 'Dominion', icon: 'city', desc: 'Strong cities and a proud capital.', cityHp: 1.3, upgrade: 1.4, capInc: 3,
-    fx: ['Cities have +30% HP', 'Cities grow 40% faster', '+3 credits/s from the capital'] },
+  dominion: { name: 'Dominion', icon: 'city', desc: 'Strong cities and a proud capital.', cityHp: 1.3, upgrade: 1.4, capInc: 3, cities: 4,
+    fx: ['Cities have +30% HP', 'Cities grow 40% faster', '+3 credits/s from the capital', 'Hold 4 more cities before overextension'] },
 };
 const GOV_KEYS = Object.keys(GOVS);
 
@@ -30,6 +30,7 @@ const NATION = {
   baseStab: 62, startStab: 70, revoltBelow: 25, govCooldown: 180, capCooldown: 120,
   capCost: 300, capCostNone: 100, puppetTribute: 0.2, marketBase: 4, marketMin: 1.5, marketMax: 14, spread: 0.08,
   rebelSlots: 3, vicMax: 15, vicDecay: 0.03, unrestWarn: 70,
+  cityLimit: 8, adminCities: 3, techCities: 4, adminRange: 10, festivalCut: 30, festivalCd: 120,
 };
 
 // Ascensions: reach a goal to re-form your nation for a permanent bonus. The nation keeps its name.
@@ -182,7 +183,8 @@ class Nation {
     add('War exhaustion', -n.exh);
     add('Victories', n.vic);
     if (!this.hasCapital(pid)) add('No capital', -15);
-    add('Overextended empire', -Math.min(15, Math.max(0, p.cities - 8)));
+    const lim = this.cityLimit(pid);
+    add(`Overextended empire (limit ${lim} cities)`, -Math.min(15, Math.max(0, p.cities - lim)));
     add('Hospitals', Math.min(6, 2 * g.buildings.filter((b) => !b.dead && b.built && b.owner === pid && b.type === 'hospital').length));
     add('Ascensions', this.ascBonus(pid, 'stab'));
     if (n.overlord >= 0) add('Foreign rule', -5);
@@ -191,6 +193,29 @@ class Nation {
     n.target = Util.clamp(f.reduce((s, x) => s + x[1], 0), 0, 100);
     const d = n.target - n.stab;
     n.stab = Util.clamp(n.stab + Math.sign(d) * Math.min(Math.abs(d), 0.4), 0, 100);
+  }
+
+  // How many cities a nation holds before overextension: 8, +3 per Administration Center,
+  // +4 with the Administration research, +4 under Dominion.
+  adminCenters(pid) { return this.g.buildings.filter((b) => !b.dead && b.built && b.owner === pid && b.def.admin); }
+  cityLimit(pid) {
+    return NATION.cityLimit + this.adminCenters(pid).length * NATION.adminCities + (this.g.has(pid, 'administration') ? NATION.techCities : 0) + (this.gov(pid).cities || 0);
+  }
+
+  // Festival: spend credits to calm one city at once.
+  festivalCost(c) { return 60 + 40 * c.level; }
+  festivalCooldown(c) { return Math.max(0, NATION.festivalCd - (this.g.time - (c.festT ?? -999))); }
+  festival(pid, cityId) {
+    const g = this.g, c = g.ent(cityId), p = g.players[pid];
+    if (!c || c.dead || !c.isCity || c.owner !== pid) return { ok: false, reason: 'Not your city' };
+    if (c.capital) return { ok: false, reason: 'Your capital never revolts' };
+    if (this.festivalCooldown(c) > 0) return { ok: false, reason: `Another festival in ${Math.ceil(this.festivalCooldown(c))}s` };
+    if (p.credits < this.festivalCost(c)) return { ok: false, reason: 'Not enough credits' };
+    p.credits -= this.festivalCost(c);
+    c.festT = g.time;
+    c.unrest = Math.max(0, (c.unrest || 0) - NATION.festivalCut);
+    g.emit({ t: 'fx', fx: 'levelup', x: c.x, y: c.y, owner: pid });
+    return { ok: true };
   }
 
   // Military success: kills, captures and eliminations lift stability (decays slowly).
@@ -212,9 +237,15 @@ class Nation {
     add('National stability', (52 - n.stab) * 0.025);
     if (c.conqT != null) add('Recently conquered', 0.6 * Math.max(0, 1 - (g.time - c.conqT) / 300));
     if (c.origCap >= 0 && c.origCap !== pid) add('Former rival capital', 0.15);
-    const cap = this.capitalOf(pid);
+    const cap = this.capitalOf(pid), admins = this.adminCenters(pid);
     if (!cap) add('No capital', 0.3);
-    else add('Far from the capital', Util.clamp((Math.hypot(c.x - cap.x, c.y - cap.y) / TILE - 14) / 60, 0, 0.35));
+    else {
+      // distance to the nearest seat of government: the capital or an Administration Center
+      const d = Math.min(...[cap].concat(admins).map((s) => Math.hypot(c.x - s.x, c.y - s.y) / TILE));
+      const far = Util.clamp((d - 14) / 60, 0, 0.35) * (g.has(pid, 'administration') ? 0.5 : 1);
+      add(admins.length ? 'Far from the capital or an Administration Center' : 'Far from the capital', far);
+    }
+    if (admins.some((s) => Math.hypot(c.x - s.x, c.y - s.y) < TILE * NATION.adminRange)) add('Administration Center', -0.2);
     if (c.hp < c.maxHp * 0.5 && g.time - c.lastHit < 10) add('Under siege', 0.3);
     let gar = 0, hosp = false;
     for (const u of g.units) if (!u.dead && u.owner === pid && u.def.weapon && !u.air && Math.hypot(u.x - c.x, u.y - c.y) < TILE * 5) gar++;

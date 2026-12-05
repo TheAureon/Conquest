@@ -121,6 +121,7 @@ class Game {
   techOk(pid, type) { const d = UNITS[type] || BUILDINGS[type]; return !d.tech || this.has(pid, d.tech); }
   techAvailable(pid, key) {
     const p = this.players[pid], t = TECHS[key];
+    if (t.nation && !this.nat) return false;
     return !p.techs.has(key) && !p.researching.has(key) && t.req.every((r) => p.techs.has(r));
   }
   allied(a, b) { return this.dip.allied(a, b); }
@@ -505,6 +506,8 @@ class Game {
     else if (dep >= 0) return false;
     if (this.mineAt(col, row)) return false;
     if (def.ramp && !this.rampSpot(pid, col, row)) return false;
+    if (def.nation && !this.nat) return false;
+    if (def.admin && !this.adminSpot(pid, col, row)) return false;
     if (def.coastal) {
       const coast = HEX.neighbors(col, row).some(([c, r]) => {
         const n = this.cellIndex(c, r);
@@ -513,6 +516,12 @@ class Game {
       if (!coast) return false;
     }
     return true;
+  }
+
+  // Administration Centers spread out: at least 12 tiles from your capital and your other centers.
+  adminSpot(pid, col, row) {
+    const [x, y] = HEX.center(col, row);
+    return !this.buildings.some((b) => !b.dead && b.owner === pid && (b.def.admin || (b.isCity && b.capital)) && Math.hypot(b.x / TILE - x, b.y / TILE - y) < 12);
   }
 
   // A ramp must touch one of your walls (or wall towers), not a gate.
@@ -535,6 +544,7 @@ class Game {
     if (def.mine === 'land') return 'Mines go on open land';
     if (def.mine === 'sea') return 'Naval mines go on open water';
     if (def.ramp) return `Ramps go next to one of your walls, ${where}`;
+    if (def.admin) return `Administration Centers must be 12+ tiles from your capital and other centers, ${where}`;
     if (def.coastal) return `Harbors must be on the coast, ${where}`;
     return `Cannot build there — must be open land ${where}`;
   }

@@ -38,7 +38,7 @@ const UNITS = {
     name: 'Engineer', desc: 'Builds and repairs structures. Captures villages twice as fast as soldiers.',
     cost: { c: 50, x: 0 }, pop: 1, hp: 50, armor: 'inf', speed: 1.8, sight: 5, move: 'ground', radius: 6,
     capture: 2, buildTime: 10, producer: 'city', builder: true,
-    builds: ['barracks', 'factory', 'hangar', 'harbor', 'hospital', 'lab', 'depot', 'radar', 'farm', 'extractor', 'goldmine', 'wall', 'gate', 'ramp', 'turret', 'cannonturret', 'samsite', 'plasmatower', 'mine'],
+    builds: ['barracks', 'factory', 'hangar', 'harbor', 'hospital', 'lab', 'depot', 'radar', 'farm', 'extractor', 'goldmine', 'wall', 'gate', 'ramp', 'turret', 'cannonturret', 'samsite', 'plasmatower', 'mine', 'admin'],
   },
   rifleman: {
     name: 'Rifleman', desc: 'Cheap, versatile infantry. Good against infantry, can hit aircraft.',
@@ -250,6 +250,10 @@ const BUILDINGS = {
     name: 'Gate', desc: 'Part of a wall that lets you and your allies through, but blocks enemies.', cost: { c: 40, x: 0 }, hp: 800,
     size: 1, buildTime: 6, sight: 3, wall: true, gate: true,
   },
+  admin: {
+    name: 'Administration Center', desc: 'Nation rules only. A regional seat of government: each one lets you hold 3 more cities before overextension, calms the unrest of cities within 10 tiles, and counts like your capital for distance unrest. Must be at least 12 tiles from your capital and other Administration Centers.',
+    cost: { c: 300, x: 60 }, hp: 1200, size: 2, buildTime: 30, sight: 6, admin: true, nation: true,
+  },
   ramp: {
     name: 'Ramp', desc: 'Cheap stairs up onto your walls. Build it next to a wall and it turns to face it. Infantry on walls shoot further and take less damage.',
     cost: { c: 20, x: 0 }, hp: 350, size: 1, buildTime: 3, sight: 2, ramp: true,
@@ -302,6 +306,7 @@ const TECHS = {
   hover: { name: 'Hover Drives', tier: 3, cost: { c: 350, x: 150 }, time: 55, req: ['armor', 'plasma'], desc: 'Unlocks Hover Tanks, which cross water.' },
   nanite: { name: 'Nanite Repair', tier: 3, cost: { c: 400, x: 200 }, time: 60, req: ['plasma'], desc: 'Units and buildings self-repair out of combat.' },
   titan: { name: 'Titan Project', tier: 4, cost: { c: 600, x: 300 }, time: 80, req: ['hover', 'nanite'], desc: 'Unlocks the Titan Walker.' },
+  administration: { name: 'Administration', tier: 2, cost: { c: 250, x: 80 }, time: 45, req: ['urban'], nation: true, desc: 'Nation rules: hold 4 more cities before overextension, and distance from your capital stirs only half as much unrest.' },
   naval: { name: 'Naval Warfare', tier: 2, cost: { c: 250, x: 80 }, time: 45, req: [], desc: 'Unlocks Destroyers and Submarines.' },
   orbital: { name: 'Orbital Strike', tier: 4, cost: { c: 700, x: 350 }, time: 90, req: ['gunship', 'plasma'], desc: 'Call down an orbital bombardment every 120 seconds.' },
 };

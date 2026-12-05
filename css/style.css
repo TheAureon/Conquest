@@ -304,7 +304,12 @@ input[type=range] { accent-color: var(--accent); }
 .sel-status { display: flex; align-items: center; gap: 6px; color: var(--text-2); font-size: 14.5px; margin: 4px 0 7px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sel-status svg.ic { width: 15px; height: 15px; color: var(--accent); vertical-align: 0; }
 .hp-row { display: flex; align-items: center; gap: 10px; }
-.unrest-list li { display: grid; grid-template-columns: 1fr 110px 56px; white-space: nowrap; text-align: right; align-items: center; gap: 8px; cursor: pointer; }
+.nat-card .empire { margin: 8px 0 4px; padding: 7px 9px; border: 1px solid var(--line); background: rgba(60,195,255,.05); display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.nat-card .empire.bad { border-color: rgba(255,77,77,.4); background: rgba(255,77,77,.06); }
+.nat-card .empire b { display: inline-flex; align-items: center; gap: 5px; }
+.nat-card .empire b .ic { width: 15px; height: 15px; }
+.nat-card .empire small { flex-basis: 100%; color: var(--muted); font-size: 12px; line-height: 1.35; }
+.unrest-list li { display: grid; grid-template-columns: minmax(0, 1fr) 70px 50px; white-space: nowrap; text-align: right; align-items: center; gap: 8px; cursor: pointer; }
 .unrest-list li:hover span:first-child { color: var(--accent); }
 .unrest-list .hpbar { height: 6px; }
 .unrest-list li span:first-child { text-align: left; overflow: hidden; text-overflow: ellipsis; }

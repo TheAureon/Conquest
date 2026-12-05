@@ -71,7 +71,7 @@ const UI = (() => {
   const SHORT = {
     engineer: 'Engineer', rifleman: 'Rifleman', rocket: 'Rockets', exo: 'Exo Trooper', buggy: 'Buggy', tank: 'Tank', artillery: 'Artillery',
     hovertank: 'Hover Tank', titan: 'Titan', drone: 'Drone', gunship: 'Gunship', barracks: 'Barracks', factory: 'Factory', hangar: 'Hangar',
-    lab: 'Lab', extractor: 'Extractor', depot: 'Depot', turret: 'Turret', plasmatower: 'Spire', radar: 'Radar',
+    lab: 'Lab', admin: 'Admin Center', extractor: 'Extractor', depot: 'Depot', turret: 'Turret', plasmatower: 'Spire', radar: 'Radar',
     scout: 'Scout', gunner: 'Gunner', sniper: 'Sniper', medic: 'Medic', lighttank: 'Light Tank', transporter: 'Transporter',
     missiletruck: 'Missiles', chopper: 'Heli', builderboat: 'Builder Boat', speedboat: 'Speedboat', barge: 'Barge',
     destroyer: 'Destroyer', submarine: 'Submarine', harbor: 'Harbor', hospital: 'Hospital', farm: 'Farm', goldmine: 'Gold Mine',
@@ -664,7 +664,7 @@ const UI = (() => {
     { id: 'infantry', label: 'Infantry', icon: 'pop', items: ['engineer', 'rifleman', 'scout', 'gunner', 'rocket', 'sniper', 'exo', 'medic'] },
     { id: 'vehicles', label: 'Vehicles', icon: 'speed', items: ['buggy', 'lighttank', 'transporter', 'tank', 'missiletruck', 'artillery', 'hovertank', 'titan'] },
     { id: 'airsea', label: 'Air & Sea', icon: 'bolt', items: ['drone', 'chopper', 'gunship', 'builderboat', 'speedboat', 'barge', 'destroyer', 'submarine'] },
-    { id: 'economy', label: 'Economy', icon: 'credits', items: ['farm', 'extractor', 'goldmine', 'oilrig', 'depot', 'lab', 'radar'] },
+    { id: 'economy', label: 'Economy', icon: 'credits', items: ['farm', 'extractor', 'goldmine', 'oilrig', 'depot', 'lab', 'radar', 'admin'] },
     { id: 'military', label: 'Military', icon: 'build', items: ['barracks', 'factory', 'hangar', 'harbor', 'hospital'] },
     { id: 'defense', label: 'Defense', icon: 'shield', items: ['wall', 'gate', 'ramp', 'turret', 'cannonturret', 'samsite', 'plasmatower', 'mine', 'navalmine'] },
   ];
@@ -688,7 +688,7 @@ const UI = (() => {
     const slots = new Array(8).fill(null);
     if (me < 0 || g.humanDefeated) return slots;
     const p = g.players[me];
-    TABS[tab].items.forEach((type, i) => {
+    TABS[tab].items.filter((type) => !(BUILDINGS[type] && BUILDINGS[type].nation && !g.nat)).forEach((type, i) => {
       const key = '';
       if (UNITS[type]) {
         const def = UNITS[type];
@@ -826,6 +826,12 @@ const UI = (() => {
           title: locked || `More income, population, defenses${g.mode === 'territory' ? ' and territory' : ' and a bigger build area'}. Training pauses while growing.`,
           action: () => { const r = g.cmdUpgrade(me, b.id); if (!r.ok) { flashHint(locked || r.reason || 'Cannot grow'); Sound.play('error'); } else Sound.play('build'); } });
       }
+    }
+    if (b.isCity && g.nat && !b.capital) {
+      const fc = g.nat.festivalCost(b), cd = g.nat.festivalCooldown(b);
+      acts.push({ icon: 'star', label: 'Festival', cost: { c: fc, x: 0 }, disabled: cd > 0 || g.players[me].credits < fc,
+        title: cd > 0 ? `Another festival here in ${Math.ceil(cd)}s` : `Celebrate in ${esc(b.name)}: unrest −${NATION.festivalCut} at once (every ${NATION.festivalCd / 60} min per city)`,
+        action: () => { const r = g.nat.festival(me, b.id); if (!r.ok) { flashHint(r.reason); Sound.play('error'); } else { Sound.play('complete'); flashHint(`Festival in ${b.name}: unrest −${NATION.festivalCut}`, 1.5); } } });
     }
     if (b.isCity && g.nat && !b.capital && g.mode !== 'domination') {
       const r = g.nat.canMoveCapital(me, b.id);
@@ -970,6 +976,7 @@ const UI = (() => {
         turret: 'Shoots enemies in range automatically — ground and air.',
         plasmatower: 'Heavy defense tower. Shoots ground and air.',
         radar: 'Reveals a huge area — very useful in Fog of War.',
+        admin: 'Seat of government: +3 cities before overextension, calms cities within 10 tiles, and counts like your capital for distance unrest.',
         ramp: 'Infantry walk up here onto your walls. Click a wall with infantry selected to send them up.',
         wall: 'Build a Ramp next to it so infantry can stand on top: they shoot further and take less damage.',
       };
@@ -1186,7 +1193,7 @@ const UI = (() => {
       for (let tier = 1; tier <= 4; tier++) {
         html += `<div class="tier"><h4>Tier ${tier}</h4>`;
         for (const [k, t] of Object.entries(TECHS)) {
-          if (t.tier !== tier) continue;
+          if (t.tier !== tier || (t.nation && !g.nat)) continue;
           const done = p.techs.has(k), busy = p.researching.has(k);
           const reqOk = t.req.every((r) => p.techs.has(r));
           const lab = labs.find((l) => l.research && l.research.key === k);
@@ -1241,6 +1248,14 @@ const UI = (() => {
         <div class="stab-meter ${sc}"><i style="width:${Math.round(n.stab)}%"></i><span class="tgt" style="left:${Math.round(n.target)}%" data-tip="Where stability is heading"></span><span class="rv" style="left:${NATION.revoltBelow}%"></span></div>
         <div class="stab-nums"><b class="${sc}">${Math.round(n.stab)}</b><small>heading to <b>${Math.round(n.target)}</b> · credit income ×${nat.stabIncome(me).toFixed(2)}</small></div>
         <ul class="factors">${n.factors.map(([l, v]) => `<li><span>${esc(l)}</span><b class="${v > 0 ? 'good' : v < 0 ? 'bad' : ''}">${v > 0 ? '+' : ''}${v}</b></li>`).join('')}</ul>
+        ${(() => {
+          const lim = nat.cityLimit(me), ac = nat.adminCenters(me).length, over = Math.max(0, p.cities - lim);
+          const parts = [`base ${NATION.cityLimit}`];
+          if (ac) parts.push(`${ac} Administration Center${ac > 1 ? 's' : ''} +${ac * NATION.adminCities}`);
+          if (g.has(me, 'administration')) parts.push(`Administration research +${NATION.techCities}`);
+          if (gv.cities) parts.push(`${gv.name} +${gv.cities}`);
+          return `<div class="empire ${over ? 'bad' : ''}"><b>${ic('city')}Empire: ${p.cities} / ${lim} cities</b>${over ? ` <span class="bad">over by ${over} (−${Math.min(15, over)} stability)</span>` : ''}<small>Limit: ${parts.join(' · ')}. Raise it with Administration Centers (+${NATION.adminCities} each, Economy tab), the Administration research (+${NATION.techCities}) or the Dominion government (+4).</small></div>`;
+        })()}
         ${n.stab < NATION.revoltBelow ? `<p class="mh-help warnbox">${ic('warn')}Stability is very low: every city's unrest is climbing fast. Garrison them or lower taxes.</p>` : `<p class="hint-s">Victories (kills, captures, beaten rivals) raise stability and fade slowly. War exhaustion grows while you fight and fades in peace. Stability above ~52 calms your cities' unrest; below it, unrest grows.</p>`}
         ${n.tribute ? `<p class="hint-s">Paying ${ic('credits')}${n.tribute.toFixed(1)}/s tribute to your overlord.</p>` : ''}</section>`;
       // taxes + capital
@@ -1264,7 +1279,7 @@ const UI = (() => {
           const u = c.unrest || 0, r = c.unrestRate || 0, cls = u > 70 ? 'bad' : u > 40 ? 'warn' : 'good';
           return `<li data-city="${c.id}" data-tip="Click to look at ${esc(c.name)}"><span>${esc(c.name)}</span><span class="hpbar"><i style="width:${u}%;background:var(--${cls})"></i></span><b class="${cls}">${Math.round(u)}${r > 0.01 ? ' ▲' : r < -0.01 ? ' ▼' : ''}</b></li>`;
         }).join('')}</ul>
-        <p class="hint-s">At 100 unrest a city breaks away — as a free village, or sometimes as a new nation at war with you. Troops nearby, hospitals and high stability calm it; recent conquest, distance from the capital and sieges stir it up.</p></section>`;
+        <p class="hint-s">At 100 unrest a city breaks away — as a free village, or sometimes as a new nation at war with you. Troops nearby, Hospitals, Administration Centers, Festivals (city action) and high stability calm it; recent conquest, distance from your capital or nearest Administration Center, and sieges stir it up.</p></section>`;
       }
       // market
       const m = nat.market, trend = m.hist.length > 1 ? m.price - m.hist[Math.max(0, m.hist.length - 7)] : 0;

@@ -1,7 +1,7 @@
 'use strict';
 // Computer opponents: economy, expansion, research, army management, defense and diplomacy.
 
-const TECH_ORDER = ['rocketry', 'armor', 'logistics', 'urban', 'exo', 'artillery', 'naval', 'aerospace', 'fortify',
+const TECH_ORDER = ['rocketry', 'armor', 'logistics', 'urban', 'administration', 'exo', 'artillery', 'naval', 'aerospace', 'fortify',
   'plasma', 'hover', 'gunship', 'nanite', 'titan', 'orbital'];
 
 class AIPlayer {
@@ -145,6 +145,8 @@ class AIPlayer {
     const plan = [];
     const need = (type, n) => { if ((c[type] || 0) < n && g.techOk(me, type)) plan.push(type); };
     need('barracks', 1);
+    // Nation rules: an empire at (or over) its city limit builds an Administration Center first
+    if (g.nat && nc >= g.nat.cityLimit(me) - 1) need('admin', (c.admin || 0) + 1);
     if (this.freeDeposits('xen').length) plan.push('extractor');
     need('farm', Math.min(6, 1 + nc));
     if (this.freeDeposits('gold').length) plan.push('goldmine');
@@ -214,7 +216,11 @@ class AIPlayer {
       return [f[0].col, f[0].row];
     }
     let cities = this.cities.slice();
-    if (def.weapon) {
+    if (def.admin && this.capital) {
+      // regional seats go out where the empire is far from its capital
+      const cap = this.capital;
+      cities.sort((a, b) => Math.hypot(b.x - cap.x, b.y - cap.y) - Math.hypot(a.x - cap.x, a.y - cap.y));
+    } else if (def.weapon) {
       const front = this.frontierCity();
       cities = front ? [front] : cities;
     } else {
@@ -633,6 +639,10 @@ class AIPlayer {
     if (!nat || !p.alive) return;
     const n = p.nat;
     const restless = g.buildings.some((c) => !c.dead && c.isCity && c.owner === me && (c.unrest || 0) > 65);
+    for (const c of g.buildings) {
+      if (c.dead || !c.isCity || c.owner !== me || (c.unrest || 0) < 75) continue;
+      if (p.credits > nat.festivalCost(c) + this.d.reserve) nat.festival(me, c.id);
+    }
     if ((n.stab < 38 || restless) && n.tax > 0) nat.setTax(me, n.tax - 1);
     else if (n.stab > 72 && n.tax < (this.d.aggression > 1.1 ? 4 : 3) && n.target > 60) nat.setTax(me, n.tax + 1);
     if (!nat.hasCapital(me)) {

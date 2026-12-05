@@ -199,6 +199,43 @@ N.updateEconomy();
 ok(N.nat.canAscend(0, 'commonwealth'), 'Commonwealth ascension available with 6+ cities');
 const nm0 = N.players[0].name;
 ok(N.nat.ascend(0, 'commonwealth') && N.players[0].name === nm0 && N.players[0].stats.ascensions === 1, 'ascended and kept the nation name: ' + N.players[0].name);
+// ways to hold a big empire
+{
+  const E = new Game({ mode: 'conquest', map: { kind: 'random', size: 'large', style: 'continents', villages: 'normal' }, seed: 31, nationRules: true,
+    players: [{ name: 'A', color: '#3d8bff', type: 'human' }, { name: 'B', color: '#ff4d4d', type: 'human' }], startRes: 'high', dipStart: 'neutral', alliances: true, peaceTime: 0 });
+  E.ais = [null, null];
+  const pl = E.players[0], cap = E.ent(pl.capitalId);
+  ok(E.nat.cityLimit(0) === 8, 'base city limit before overextension is 8');
+  ok(!mk('conquest').techAvailable(0, 'administration') && E.techAvailable(0, 'administration') === false && TECHS.administration.req[0] === 'urban', 'Administration research only exists under Nation rules (needs Urban Planning)');
+  pl.techs.add('urban');
+  ok(E.techAvailable(0, 'administration'), 'Administration research available after Urban Planning');
+  // far-away cities
+  const far = E.buildings.filter((b) => b.isCity && b.owner < 0).sort((a, b) => Math.hypot(b.x - cap.x, b.y - cap.y) - Math.hypot(a.x - cap.x, a.y - cap.y)).slice(0, 12);
+  for (const v of far) E.transferCity(v, 0);
+  E.updateEconomy();
+  const c = far[0];
+  ok(!E.canPlace(0, 'admin', cap.col + 1, cap.row + 2), 'Administration Centers cannot go next to the capital');
+  let spot = null;
+  for (let r = 2; r < 5 && !spot; r++) for (const [hc, hr] of HEX.ring(c.col, c.row, r)) if (!spot && E.canPlace(0, 'admin', hc, hr)) spot = [hc, hr];
+  ok(!!spot, 'an Administration Center can go near a distant city');
+  for (const u of E.units) if (u.owner === 0) { u.x = cap.x; u.y = cap.y; }
+  const before = E.nat.unrestFactors(c).reduce((t, f) => t + f[1], 0);
+  const ad = E.placeBuilding('admin', 0, spot[0], spot[1], true);
+  E.nat.stabilityTick(pl);
+  const after = E.nat.unrestFactors(c).reduce((t, f) => t + f[1], 0);
+  ok(E.nat.cityLimit(0) === 11 && after < before - 0.15, 'an Administration Center raises the limit to 11 and calms nearby cities (' + before.toFixed(2) + ' -> ' + after.toFixed(2) + '/s)');
+  ok(!E.canPlace(0, 'admin', spot[0] + 1, spot[1]), 'Administration Centers must be spread out');
+  pl.techs.add('administration'); pl.nat.gov = 'dominion';
+  ok(E.nat.cityLimit(0) === 19, 'Administration research and Dominion raise the limit further (' + E.nat.cityLimit(0) + ')');
+  E.nat.stabilityTick(pl);
+  ok(!pl.nat.factors.some((f) => /Overextended/.test(f[0])), 'no overextension penalty with ' + pl.cities + ' cities under a limit of 19');
+  // festival
+  c.unrest = 80; pl.credits = 1000;
+  const fr = E.nat.festival(0, c.id);
+  ok(fr.ok && c.unrest === 50 && pl.credits === 1000 - E.nat.festivalCost(c), 'Festival cuts a city unrest by 30 for credits');
+  ok(!E.nat.festival(0, c.id).ok, 'Festivals have a cooldown per city');
+  ok(!E.nat.festival(0, cap.id).ok, 'no festivals needed in the capital');
+}
 // world map regions
 const W8 = new Game({ mode: 'conquest', map: { kind: 'preset', id: 'world' }, seed: 3, nationRules: true, players: Array.from({ length: 8 }, (_, i) => ({ name: 'W' + i, color: PLAYER_COLORS[i], type: 'ai', difficulty: 'normal' })), startRes: 'normal', dipStart: 'neutral', alliances: true, peaceTime: 0 });
 ok(W8.nat.regions.length >= 5, 'world map has regional ascensions: ' + W8.nat.regions.map((r) => r.name).join(', '));
