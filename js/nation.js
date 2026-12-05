@@ -1,6 +1,7 @@
 'use strict';
 // Nation rules (the "Nation rules" switch in match setup): governments, stability & war exhaustion,
-// tax, capital relocation, a world market for xenite, puppet states and Ascensions (formable nations).
+// tax, capital relocation, a world market for xenite, puppet states, Ascensions (formable nations),
+// victories that lift stability, and per-city unrest: a restless city can break away, sometimes as a new nation.
 // Game only creates a Nation when cfg.nationRules is on, and every hook checks for it, so the classic
 // game plays exactly as before when the switch is off.
 
@@ -28,17 +29,18 @@ const TAXES = [
 const NATION = {
   baseStab: 62, startStab: 70, revoltBelow: 25, govCooldown: 180, capCooldown: 120,
   capCost: 300, capCostNone: 100, puppetTribute: 0.2, marketBase: 4, marketMin: 1.5, marketMax: 14, spread: 0.08,
+  rebelSlots: 3, vicMax: 15, vicDecay: 0.03, unrestWarn: 70,
 };
 
-// Ascensions: reach a goal to re-form your nation under a grander name with a permanent bonus.
+// Ascensions: reach a goal to re-form your nation for a permanent bonus. The nation keeps its name.
 const ASCENSIONS = [
-  { id: 'commonwealth', name: 'Commonwealth', rename: (n) => `Commonwealth of ${n}`, goal: 'Rule 6 cities.', fx: '+10% credit income', bonus: { income: 1.1 },
+  { id: 'commonwealth', name: 'Commonwealth', goal: 'Rule 6 cities.', fx: '+10% credit income', bonus: { income: 1.1 },
     prog: (g, pid) => [g.players[pid].cities, 6] },
-  { id: 'union', name: 'Grand Union', rename: (n) => `Grand Union of ${n}`, goal: 'Have 5 cities at level 3 or higher.', fx: '+15% xenite income, +5 stability', bonus: { xen: 1.15, stab: 5 },
+  { id: 'union', name: 'Grand Union', goal: 'Have 5 cities at level 3 or higher.', fx: '+15% xenite income, +5 stability', bonus: { xen: 1.15, stab: 5 },
     prog: (g, pid) => [g.buildings.filter((b) => !b.dead && b.isCity && b.owner === pid && b.level >= 3).length, 5] },
-  { id: 'hegemony', name: 'Hegemony', rename: (n) => `${n} Hegemony`, goal: 'Hold 2 cities that were once rival capitals.', fx: '+10% weapon damage', bonus: { dmg: 1.1 },
+  { id: 'hegemony', name: 'Hegemony', goal: 'Hold 2 cities that were once rival capitals.', fx: '+10% weapon damage', bonus: { dmg: 1.1 },
     prog: (g, pid) => [g.buildings.filter((b) => !b.dead && b.isCity && b.owner === pid && b.origCap >= 0 && b.origCap !== pid).length, 2] },
-  { id: 'imperium', name: 'Imperium', rename: (n) => `Imperium of ${n}`, goal: 'Rule 35% of all cities and villages on the map.', fx: '+15% credit income, +10 stability', bonus: { income: 1.15, stab: 10 },
+  { id: 'imperium', name: 'Imperium', goal: 'Rule 35% of all cities and villages on the map.', fx: '+15% credit income, +10 stability', bonus: { income: 1.15, stab: 10 },
     prog: (g, pid) => [g.players[pid].cities, Math.max(8, Math.ceil(g.buildings.filter((b) => !b.dead && b.isCity).length * 0.35))] },
 ];
 
@@ -53,8 +55,7 @@ class Nation {
       const pc = g.cfg.players[p.id] || {};
       let gov = GOVS[pc.gov] ? pc.gov : null;
       if (!gov) gov = p.isHuman ? 'balanced' : this.aiGov(p);
-      p.nat = { gov, govT: -999, stab: NATION.startStab, target: NATION.startStab, exh: 0, tax: 2, capT: -999, overlord: -1, asc: [],
-        baseName: p.name, revoltT: 30, factors: [], tribute: 0, told: {} };
+      p.nat = this.freshNat(gov);
       const c = g.ent(p.capitalId);
       if (c) c.origCap = p.id;
     }
@@ -73,11 +74,16 @@ class Nation {
       this.regions = by.filter((r) => r.cities.length >= 3);
     }
     this.ascensions = ASCENSIONS.concat(this.regions.map((r) => ({
-      id: 'region:' + r.name, name: `United ${r.name}`, rename: (n) => `${n} of ${r.name}`, goal: `Rule every city in ${r.name} (${r.cities.length}).`,
+      id: 'region:' + r.name, name: `United ${r.name}`, goal: `Rule every city in ${r.name} (${r.cities.length}).`,
       fx: '+10% credit income, +5 stability', bonus: { income: 1.1, stab: 5 }, region: true,
       prog: (g2, pid) => [r.cities.filter((id) => { const c = g2.ent(id); return c && !c.dead && c.owner === pid; }).length, r.cities.length],
     })));
     for (const c of g.buildings) if (c.isCity && c.owner >= 0) { const r = c.hp / c.maxHp; c.maxHp = g.cityMaxHp(c); c.hp = c.maxHp * r; }
+  }
+
+  freshNat(gov) {
+    return { gov, govT: -999, stab: NATION.startStab, target: NATION.startStab, exh: 0, vic: 0, tax: 2, capT: -999, overlord: -1, asc: [],
+      factors: [], tribute: 0, told: {} };
   }
 
   aiGov(p) {
@@ -142,6 +148,7 @@ class Nation {
     this.t = 1;
     const g = this.g;
     for (const p of g.players) if (p.alive) this.stabilityTick(p);
+    this.unrestTick();
     for (const p of g.players) if (p.alive && p.nat.overlord >= 0) this.syncPuppet(p.id);
     this.slowT -= 1;
     if (this.slowT <= 0) {
@@ -165,6 +172,7 @@ class Nation {
     const wars = g.dip.atWarCount(pid);
     if (wars > 0) n.exh = Math.max(0, Math.min(30, n.exh + 0.03 * wars * (gv.exhaust || 1) - 0.012));
     else n.exh = Math.max(0, n.exh - 0.15);
+    n.vic = Math.max(0, n.vic - NATION.vicDecay);
     const f = [];
     const add = (label, v) => { v = Math.round(v * 10) / 10; if (v) f.push([label, v]); };
     add('Base', NATION.baseStab);
@@ -172,6 +180,7 @@ class Nation {
     add(`${TAXES[n.tax].name} taxes`, TAXES[n.tax].stab);
     add('Treaties', Math.min(12, g.dip.treatyCount(pid) * 3));
     add('War exhaustion', -n.exh);
+    add('Victories', n.vic);
     if (!this.hasCapital(pid)) add('No capital', -15);
     add('Overextended empire', -Math.min(15, Math.max(0, p.cities - 8)));
     add('Hospitals', Math.min(6, 2 * g.buildings.filter((b) => !b.dead && b.built && b.owner === pid && b.type === 'hospital').length));
@@ -182,13 +191,53 @@ class Nation {
     n.target = Util.clamp(f.reduce((s, x) => s + x[1], 0), 0, 100);
     const d = n.target - n.stab;
     n.stab = Util.clamp(n.stab + Math.sign(d) * Math.min(Math.abs(d), 0.4), 0, 100);
-    if (n.stab < NATION.revoltBelow) {
-      n.revoltT -= 1;
-      if (n.revoltT <= 0) {
-        n.revoltT = 25;
-        if (this.rng() < (NATION.revoltBelow - n.stab) / 30 + 0.2) this.revolt(pid);
-      }
-    } else n.revoltT = Math.max(n.revoltT, 15);
+  }
+
+  // Military success: kills, captures and eliminations lift stability (decays slowly).
+  victory(pid, v) {
+    if (pid < 0) return;
+    const n = this.g.players[pid].nat;
+    n.vic = Math.min(NATION.vicMax, n.vic + v);
+  }
+
+  // ---------------------------------------------------------------- per-city unrest
+  // Every city has its own unrest bar (0-100). National stability, recent conquest, distance from the
+  // capital and sieges push it up; garrisons, hospitals and a high stability bring it down. At 100 the
+  // city breaks away: it becomes a free village, or sometimes a brand-new nation.
+  unrestFactors(c) {
+    const g = this.g, pid = c.owner, f = [];
+    if (pid < 0 || c.capital) return f;
+    const n = g.players[pid].nat;
+    const add = (label, v) => { if (Math.abs(v) >= 0.01) f.push([label, Math.round(v * 100) / 100]); };
+    add('National stability', (52 - n.stab) * 0.025);
+    if (c.conqT != null) add('Recently conquered', 0.6 * Math.max(0, 1 - (g.time - c.conqT) / 300));
+    if (c.origCap >= 0 && c.origCap !== pid) add('Former rival capital', 0.15);
+    const cap = this.capitalOf(pid);
+    if (!cap) add('No capital', 0.3);
+    else add('Far from the capital', Util.clamp((Math.hypot(c.x - cap.x, c.y - cap.y) / TILE - 14) / 60, 0, 0.35));
+    if (c.hp < c.maxHp * 0.5 && g.time - c.lastHit < 10) add('Under siege', 0.3);
+    let gar = 0, hosp = false;
+    for (const u of g.units) if (!u.dead && u.owner === pid && u.def.weapon && !u.air && Math.hypot(u.x - c.x, u.y - c.y) < TILE * 5) gar++;
+    for (const b of g.buildings) if (!b.dead && b.built && b.owner === pid && b.type === 'hospital' && Math.hypot(b.x - c.x, b.y - c.y) < TILE * 7) { hosp = true; break; }
+    add('Garrison', -Math.min(0.6, gar * 0.1));
+    if (hosp) add('Hospital', -0.15);
+    return f;
+  }
+  unrestTick() {
+    const g = this.g;
+    for (const c of g.buildings) {
+      if (c.dead || !c.isCity) continue;
+      if (c.owner < 0 || c.capital) { c.unrest = 0; c.unrestRate = 0; continue; }
+      const f = this.unrestFactors(c);
+      const r = f.reduce((s, x) => s + x[1], 0);
+      c.unrestRate = r;
+      c.unrest = Util.clamp((c.unrest || 0) + r, 0, 100);
+      if (c.unrest >= NATION.unrestWarn && !c.unrestTold) {
+        c.unrestTold = true;
+        if (c.owner === g.humanId) { g.note(c.owner, `${c.name} is restless (unrest ${Math.round(c.unrest)}). Station troops there or raise stability.`, 'warn', { x: c.x, y: c.y }); g.emit({ t: 'sound', s: 'alert' }); }
+      } else if (c.unrest < NATION.unrestWarn - 15) c.unrestTold = false;
+      if (c.unrest >= 100) this.revolt(c);
+    }
   }
 
   shock(pid, v) {
@@ -197,15 +246,12 @@ class Nation {
     n.stab = Util.clamp(n.stab + v, 0, 100);
   }
 
-  // A low-stability city declares itself free and becomes a neutral village.
-  revolt(pid) {
-    const g = this.g;
-    const cap = this.capitalOf(pid);
-    const pool = g.buildings.filter((b) => !b.dead && b.isCity && b.owner === pid && !b.capital);
-    if (!pool.length) return;
-    const dist = (c) => (cap ? Math.hypot(c.x - cap.x, c.y - cap.y) : 0);
-    pool.sort((a, b) => (a.level - b.level) || (dist(b) - dist(a)));
-    const c = pool[0];
+  // A city whose unrest is full breaks away: sometimes as a new nation, otherwise as a free village.
+  revolt(c) {
+    const g = this.g, pid = c.owner;
+    if (pid < 0 || c.capital) return;
+    c.unrest = 0; c.unrestTold = false; c.conqT = null;
+    if (this.rng() < (c.level >= 2 ? 0.6 : 0.3) && this.breakaway(c)) return;
     const po = g.players[pid];
     for (const q of c.queue) po.popQueued -= UNITS[q.type].pop;
     c.owner = -1; c.level = 1; c.capital = false; c.queue = []; c.upgrade = null; c.rally = null; c.target = null;
@@ -213,11 +259,62 @@ class Nation {
     c.maxHp = g.cityMaxHp(c); c.hp = c.maxHp;
     po.stats.citiesLost++;
     g.terrDirty = true; g.ecoT = 0;
-    this.shock(pid, 6);
+    this.shock(pid, 4);
     g.emit({ t: 'fx', fx: 'capture', x: c.x, y: c.y, owner: -1 });
     g.emit({ t: 'captured', c, old: pid, owner: -1 });
-    if (pid === g.humanId) { g.note(pid, `Unrest! ${c.name} revolted and broke away. Raise stability in Nation (F4).`, 'bad', { x: c.x, y: c.y }); g.emit({ t: 'sound', s: 'alert' }); }
+    if (pid === g.humanId) { g.note(pid, `Unrest! ${c.name} revolted and broke away. Garrison restless cities or raise stability (F4).`, 'bad', { x: c.x, y: c.y }); g.emit({ t: 'sound', s: 'alert' }); }
     else if (g.humanId >= 0 && (!g.fogOn || c.seen)) g.note(-1, `${c.name} revolted against ${po.name}.`, 'info', { x: c.x, y: c.y }, true);
+    g.checkElimination(pid);
+  }
+
+  // The city (and any restless cities of the same nation close by) declares itself a new nation,
+  // at war with its old ruler. Uses one of the spare rebel slots made at game start.
+  breakaway(c) {
+    const g = this.g, old = c.owner;
+    const slot = g.players.find((p) => p.dormant || (p.rebel && !p.alive && !g.units.some((u) => u.owner === p.id)));
+    if (!slot) return false;
+    const used = new Set(g.players.filter((p) => !p.dormant).map((p) => p.name));
+    const free = FACTION_NAMES.filter((nm) => !used.has(nm));
+    const name = free.length ? free[this.rng.int(0, free.length - 1)] : `Free ${c.name}`;
+    const po = g.players[old];
+    Object.assign(slot, {
+      name, alive: true, dormant: false, rebel: true, rebelOf: old, credits: 500, xenite: 100, popUnits: 0, popQueued: 0,
+      techs: new Set([...po.techs].filter(() => this.rng() < 0.5)), researching: new Set(), capitalId: c.id, cities: 0,
+      eliminatedAt: 0, holdTime: 0, orbitalReady: 0, incomeMult: AI_DIFF.normal.income,
+    });
+    for (const k of Object.keys(slot.stats)) slot.stats[k] = k === 'trained' ? {} : k === 'maxLevel' ? 1 : 0;
+    slot.nat = this.freshNat(this.aiGov(slot));
+    const join = [c].concat(g.buildings.filter((b) => b !== c && !b.dead && b.isCity && b.owner === old && !b.capital
+      && (b.unrest || 0) >= 60 && Math.hypot(b.x - c.x, b.y - c.y) < TILE * 14));
+    for (const x of join) {
+      for (const q of x.queue) po.popQueued -= UNITS[q.type].pop;
+      x.owner = slot.id; x.queue = []; x.upgrade = null; x.rally = null; x.target = null; x.capture = { owner: -1, progress: 0 };
+      x.capital = x === c; x.unrest = 0; x.unrestTold = false; x.conqT = null;
+      x.maxHp = g.cityMaxHp(x); x.hp = Util.clamp(x.hp, x.maxHp * 0.6, x.maxHp);
+      po.stats.citiesLost++;
+      g.emit({ t: 'fx', fx: 'capture', x: x.x, y: x.y, owner: slot.id });
+      g.emit({ t: 'captured', c: x, old, owner: slot.id });
+    }
+    // relations: at war with the old ruler, neutral with everyone else
+    for (const o of g.players) {
+      if (o.id === slot.id || o.dormant) continue;
+      g.dip.set(slot.id, o.id, o.id === old ? 'war' : 'neutral');
+      g.dip.opinion[slot.id * g.dip.n + o.id] = o.id === old ? -60 : 0;
+      g.dip.opinion[o.id * g.dip.n + slot.id] = o.id === old ? -40 : 0;
+    }
+    for (const [t, ox, oy] of [['rifleman', -1.5, 1.6], ['rifleman', 1.5, 1.6], ['gunner', 0, -1.9], ['rifleman', -1.5, -1.6], ['engineer', 1.5, -1.6]]) {
+      const tx = g.tileOf(c.x + ox * TILE), ty = g.tileOf(c.y + oy * TILE);
+      const sp = g.path.nearestPassable(tx, ty, 'ground', 4);
+      if (sp) g.spawnUnit(t, slot.id, (sp[0] + 0.5) * TILE, (sp[1] + 0.5) * TILE);
+    }
+    g.ais[slot.id] = new AIPlayer(g, slot.id, 'normal');
+    this.shock(old, -6);
+    g.terrDirty = true; g.ecoT = 0;
+    const extra = join.length > 1 ? ` with ${join.length - 1} more cit${join.length > 2 ? 'ies' : 'y'}` : '';
+    if (old === g.humanId) { g.note(old, `${c.name} broke away${extra} and declared itself a new nation: ${name}! They are at war with us.`, 'bad', { x: c.x, y: c.y }); g.emit({ t: 'sound', s: 'war' }); }
+    else if (g.humanId >= 0) g.note(-1, `${c.name} broke away from ${po.name}${extra} as the new nation ${name}.`, 'warn', { x: c.x, y: c.y }, true);
+    g.checkElimination(old);
+    return true;
   }
 
   // ---------------------------------------------------------------- event hooks
@@ -226,12 +323,13 @@ class Nation {
     const n = this.g.players[pid].nat;
     n.exh = Math.min(30, n.exh + (def.cost.c + (def.cost.x || 0) * 1.5) / 1200 * (GOVS[n.gov].exhaust || 1));
   }
-  onCityTransfer(old, owner, wasCapital) {
+  onCityTransfer(old, owner, wasCapital, c) {
     if (old >= 0) {
       this.shock(old, wasCapital ? -20 : -5);
       if (wasCapital && old === this.g.humanId) this.g.note(old, 'Our capital has fallen! Name a new capital in Nation (F4) to restore order.', 'bad');
     }
-    if (owner >= 0) this.shock(owner, 2);
+    if (owner >= 0) this.victory(owner, old >= 0 ? (wasCapital ? 8 : 3) : 0.5);
+    if (c) { c.conqT = old >= 0 ? this.g.time : null; c.unrest = old >= 0 ? 25 : 0; c.unrestTold = false; }
   }
   onWar(a, b, prev) {
     this.shock(a, prev === 'peace' || prev === 'alliance' ? -10 : -4);
@@ -241,6 +339,7 @@ class Nation {
     for (const p of [a, b]) { const n = this.g.players[p].nat; n.exh = Math.max(0, n.exh - 5); }
   }
   onEliminate(pid) {
+    for (const p of this.g.players) if (p.alive && p.id !== pid && this.g.dip.hostile(p.id, pid)) this.victory(p.id, 6);
     for (const p of this.g.players) if (p.nat.overlord === pid) this.freePuppet(p.id, 'peace');
     this.g.players[pid].nat.overlord = -1;
   }
@@ -332,15 +431,13 @@ class Nation {
   ascend(pid, id) {
     if (!this.canAscend(pid, id)) return false;
     const g = this.g, p = g.players[pid], a = this.ascensions.find((x) => x.id === id);
-    const old = p.name;
     p.nat.asc.push(id);
-    p.name = a.rename(p.nat.baseName);
     p.stats.ascensions = (p.stats.ascensions || 0) + 1;
     this.shock(pid, 10);
     g.ecoT = 0;
     const cap = this.capitalOf(pid);
     if (cap) g.emit({ t: 'fx', fx: 'levelup', x: cap.x, y: cap.y, owner: pid });
-    g.note(-1, `${old} has ascended: behold the ${p.name}!`, pid === g.humanId ? 'good' : 'info', null, true);
+    g.note(-1, `${p.name} has ascended to ${a.name}!`, pid === g.humanId ? 'good' : 'info', null, true);
     g.emit({ t: 'sound', s: 'research' });
     return true;
   }
@@ -351,6 +448,7 @@ class Nation {
     ps.nat.overlord = lord;
     for (const p of g.players) if (p.nat.overlord === sub) this.freePuppet(p.id, 'peace'); // no puppets of puppets
     g.dip.set(sub, lord, 'alliance');
+    this.victory(lord, 5);
     g.players[lord].stats.puppets = (g.players[lord].stats.puppets || 0) + 1;
     this.syncPuppet(sub);
     g.note(-1, `${ps.name} is now a puppet state of ${g.players[lord].name}.`, sub === g.humanId ? 'bad' : lord === g.humanId ? 'good' : 'info', null, true);

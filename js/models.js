@@ -439,6 +439,17 @@ const Models = (() => {
         body.box(0.08, 0.5, 0.5, c, 0, 0.3, 0);
         glow.box(0.26, 0.06, 0.06, '#5dff8a', 0, 0.95, 0);
         break;
+      case 'ramp': {
+        // stairs rising toward local +z, where the wall is (the renderer turns it to face the wall)
+        const n = 6, z0 = -0.9, d = (1.08 - z0) / n;
+        for (let k = 0; k < n; k++) {
+          const h = 0.66 * (k + 1) / n;
+          body.box(0.8, h, d, '#8b8f94', 0, h / 2, z0 + d * (k + 0.5));
+          body.box(0.82, 0.03, d * 0.35, '#a2a7ad', 0, h + 0.01, z0 + d * (k + 0.8));
+        }
+        body.box(0.06, 0.1, 2.08, c, 0.42, 0.42, 0.09, 0, -0.32, 0).box(0.06, 0.1, 2.08, c, -0.42, 0.42, 0.09, 0, -0.32, 0);
+        break;
+      }
       case 'cannonturret':
         body.cyl(0.42, 0.46, 0.18, '#4a5058', 0, 0.09, 0, 0, 0, 12);
         body.cyl(0.3, 0.34, 0.2, sh(c, -0.2), 0, 0.28, 0, 0, 0, 10);

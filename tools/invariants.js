@@ -25,7 +25,7 @@ for (let i = 0; i < ${mins} * 60 * 30; i++) {
     if (!g.entities.has(u.id)) flag('ent', 'unit missing from entities ' + u.type);
     if (!u.air) {
       const ti = g.tileOf(u.y) * g.W + g.tileOf(u.x);
-      if (!g.path.passable(g.tileOf(u.x), g.tileOf(u.y), u.def.move, u.owner)) {
+      if (!g.path.passable(g.tileOf(u.x), g.tileOf(u.y), u.mcls, u.owner)) {
         const k = u.id; const c = (stuckTrack.get(k) || 0) + 1; stuckTrack.set(k, c);
         if (c > 3) flag('inside_' + u.def.move, u.type + ' standing on impassable tile (terrain ' + TERRAIN[g.map.tiles[ti]].key + ', blocked ' + g.blocked[ti] + ')');
       } else stuckTrack.delete(k = u.id);

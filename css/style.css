@@ -304,6 +304,18 @@ input[type=range] { accent-color: var(--accent); }
 .sel-status { display: flex; align-items: center; gap: 6px; color: var(--text-2); font-size: 14.5px; margin: 4px 0 7px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sel-status svg.ic { width: 15px; height: 15px; color: var(--accent); vertical-align: 0; }
 .hp-row { display: flex; align-items: center; gap: 10px; }
+.unrest-list li { display: grid; grid-template-columns: 1fr 110px 56px; white-space: nowrap; text-align: right; align-items: center; gap: 8px; cursor: pointer; }
+.unrest-list li:hover span:first-child { color: var(--accent); }
+.unrest-list .hpbar { height: 6px; }
+.unrest-list li span:first-child { text-align: left; overflow: hidden; text-overflow: ellipsis; }
+.unrest-row { display: flex; align-items: center; gap: 8px; margin-top: 5px; font-size: 12px; color: var(--muted, #9aa); }
+.unrest-row .ulab { display: inline-flex; align-items: center; gap: 4px; min-width: 64px; text-transform: uppercase; letter-spacing: .06em; font-size: 11px; }
+.unrest-row .ulab svg, .unrest-row.calm svg { width: 13px; height: 13px; }
+.unrest-row .hpbar { flex: 1; height: 6px; }
+.unrest-row .uval { min-width: 70px; font-weight: 600; color: #dfe6ee; }
+.unrest-row .uval em { font-style: normal; margin-left: 5px; font-weight: 500; }
+.unrest-row .uval em.bad { color: var(--bad); } .unrest-row .uval em.good { color: var(--good); }
+.unrest-row.calm { gap: 6px; }
 .hpbar { display: inline-block; height: 7px; width: 100%; background: rgba(255,255,255,.08); border-radius: 0; overflow: hidden; vertical-align: middle; }
 .hpbar.big { height: 10px; max-width: 300px; border-radius: 0; }
 .hpbar i { display: block; height: 100%; background: var(--good); border-radius: inherit; transition: width .2s; }
@@ -361,6 +373,27 @@ input[type=range] { accent-color: var(--accent); }
 .tt-good { color: #a9f0c0; } .tt-good svg.ic { color: var(--good); width: 14px; height: 14px; }
 .tt-bad { color: #ffe0a0; } .tt-bad svg.ic { color: var(--warn); width: 14px; height: 14px; }
 .tt-note { color: var(--muted); font-style: italic; }
+#selmenu { position: fixed; z-index: 25; width: 470px; max-width: calc(100vw - 16px); background: rgba(9,14,21,.96); border: 1px solid var(--line-2); padding: 10px 12px 9px; box-shadow: 0 10px 30px rgba(0,0,0,.55);
+  clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 12px 100%, 0 calc(100% - 12px)); }
+#selmenu .sm-head { display: flex; align-items: center; gap: 7px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; font-size: 13px; color: var(--accent); margin-bottom: 6px; }
+#selmenu .sm-head .ic { width: 16px; height: 16px; }
+#selmenu .sm-opt { margin-left: auto; font-weight: 500; text-transform: none; letter-spacing: 0; color: var(--muted); display: flex; align-items: center; gap: 5px; cursor: pointer; }
+#selmenu .sm-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+#selmenu .sm-title { font-size: 11px; text-transform: uppercase; letter-spacing: .1em; color: var(--muted); margin: 6px 0 3px; }
+#selmenu .sm-item { display: flex; align-items: center; gap: 7px; width: 100%; background: transparent; border: 1px solid transparent; color: var(--text); padding: 3px 6px; font: inherit; font-size: 14px; cursor: pointer; text-align: left; }
+#selmenu .sm-item:hover { border-color: var(--line-2); background: rgba(60,195,255,.08); }
+#selmenu .sm-item .ic { width: 15px; height: 15px; color: var(--accent); flex: none; }
+#selmenu .sm-item span { flex: 1; }
+#selmenu .sm-item b { min-width: 22px; text-align: right; color: #dfe6ee; }
+#selmenu .sm-item kbd { font-size: 11px; }
+#selmenu .sm-item.none { opacity: .4; }
+#selmenu .sm-types { display: flex; flex-wrap: wrap; gap: 4px; }
+#selmenu .sm-type { position: relative; width: 42px; height: 42px; background: rgba(20,32,48,.8); border: 1px solid var(--line); cursor: pointer; padding: 0; }
+#selmenu .sm-type:hover { border-color: var(--accent); }
+#selmenu .sm-type img { width: 34px; height: 34px; margin: 3px; }
+#selmenu .sm-type b { position: absolute; right: 2px; bottom: 0; font-size: 11px; color: #fff; text-shadow: 0 0 3px #000; }
+#selmenu .sm-foot { margin-top: 8px; font-size: 12px; color: var(--muted); }
+.tbtn.on { border-color: var(--accent); }
 #hovertip { position: fixed; z-index: 30; max-width: 280px; pointer-events: none; background: rgba(9,14,21,.93); border: 1px solid var(--line-2); border-radius: 0; padding: 6px 10px; display: flex; flex-direction: column; gap: 2px; font-size: 13.5px; box-shadow: 0 6px 20px rgba(0,0,0,.5); }
 #hovertip b { font-size: 15px; }
 #hovertip .ht-who { color: var(--text-2); }

@@ -1,6 +1,8 @@
 'use strict';
 // A* pathfinding on the tile grid with terrain costs, building blocking, gates, wall breaching and path smoothing.
-// Movement classes: 'ground', 'hover', 'naval' ('air' never paths).
+// Movement classes: 'ground', 'foot' (infantry: ground that can also walk on top of friendly walls),
+// 'hover', 'naval' ('air' never paths).
+// Wall tops are a second level: 'foot' units only step between the ground and a wall top through a Ramp.
 
 class Pathfinder {
   constructor(game) {
@@ -30,12 +32,29 @@ class Pathfinder {
     const b = g.entities.get(g.bldAt[i]);
     if (!b || !(b.def.wall || b.wallTower)) return 0;
     if (b.def.gate && b.built && g.allied(owner, b.owner)) return 1;
+    if (cls === 'foot' && b.built && g.allied(owner, b.owner)) return 1; // walk along the top of a friendly wall
     if (cls !== 'naval' && g.hostile(owner, b.owner)) return 2;
     return 0;
   }
 
   passable(x, y, cls, owner) { return this.pass(x, y, cls, owner) === 1; }
 
+  // Height level of tile i for a foot unit of `owner`: 0 ground, 1 wall top, 2 ramp (joins both levels).
+  level(i, owner) {
+    const g = this.g;
+    const id = g.bldAt[i];
+    if (!id) return 0;
+    const b = g.entities.get(id);
+    if (!b || !b.built || b.dead || owner === undefined || owner < 0 || !g.allied(owner, b.owner)) return 0;
+    if (b.def.ramp) return 2;
+    return g.blocked[i] && g.wallLike(b) && !b.def.gate ? 1 : 0;
+  }
+  // Can a unit of class cls step from tile a to the neighbouring tile b?
+  stepOK(a, b, cls, owner) {
+    if (cls !== 'foot') return true;
+    const la = this.level(a, owner), lb = this.level(b, owner);
+    return la === lb || la === 2 || lb === 2;
+  }
   nearestPassable(tx, ty, cls, maxR = 10, fromX, fromY, owner) {
     if (this.passable(tx, ty, cls, owner)) return [tx, ty];
     for (let r = 1; r <= maxR; r++) {
@@ -56,13 +75,16 @@ class Pathfinder {
   find(sx, sy, tx, ty, cls, owner, maxNodes = 30000) {
     const g = this.g, W = g.W;
     if (!this.passable(tx, ty, cls, owner)) {
-      const p = this.nearestPassable(tx, ty, cls, 12, sx, sy, owner);
+      // infantry on the ground stop next to a blocked goal on the ground, not on a wall top they can't reach
+      const near = cls === 'foot' && this.level(sy * g.W + sx, owner) !== 1 ? 'ground' : cls;
+      const p = this.nearestPassable(tx, ty, near, 12, sx, sy, owner) || this.nearestPassable(tx, ty, cls, 12, sx, sy, owner);
       if (!p) return null;
       tx = p[0]; ty = p[1];
     }
     if (sx === tx && sy === ty) return [[tx, ty]];
     const gen = ++this.gen;
     const gs = this.gs, from = this.from, seen = this.seen, closed = this.closed, heap = this.heap;
+    const foot = cls === 'foot';
     heap.clear();
     const start = sy * W + sx, goal = ty * W + tx;
     const H = (x, y) => {
@@ -86,6 +108,10 @@ class Pathfinder {
         if (!p) continue;
         if (dx !== 0 && dy !== 0 && (this.pass(cx + dx, cy, cls, owner) !== 1 || this.pass(cx, cy + dy, cls, owner) !== 1)) continue;
         const ni = ny * W + nx;
+        if (foot) {
+          if (!this.stepOK(cur, ni, cls, owner)) continue;
+          if (dx !== 0 && dy !== 0 && (!this.stepOK(cur, cy * W + cx + dx, cls, owner) || !this.stepOK(cur, (cy + dy) * W + cx, cls, owner))) continue;
+        }
         if (closed[ni] === gen) continue;
         const step = (dx !== 0 && dy !== 0 ? 1.4142 : 1) / this.speedAt(ni, cls) + (p === 2 ? 14 : 0);
         const ng = gs[cur] + step;
@@ -112,15 +138,24 @@ class Pathfinder {
     const len = Math.hypot(dx, dy);
     const steps = Math.ceil(len / 0.3);
     const px = -dy / (len || 1) * 0.32, py = dx / (len || 1) * 0.32;
-    const sp0 = this.speedAt(y0 * this.g.W + x0, cls);
+    const W = this.g.W;
+    const sp0 = this.speedAt(y0 * W + x0, cls);
+    const foot = cls === 'foot';
+    let prev = foot ? this.level(y0 * W + x0, owner) : 0;
     for (let i = 1; i <= steps; i++) {
       const k = i / steps;
       const cx = x0 + 0.5 + dx * k, cy = y0 + 0.5 + dy * k;
+      let lc = 0;
       for (const o of [0, 1, -1]) {
         const tx = Math.floor(cx + px * o), ty = Math.floor(cy + py * o);
         if (this.pass(tx, ty, cls, owner) !== 1) return false;
-        if (o === 0 && this.speedAt(ty * this.g.W + tx, cls) < sp0 - 0.25) return false;
+        if (o === 0 && this.speedAt(ty * W + tx, cls) < sp0 - 0.25) return false;
+        if (!foot) continue;
+        const l = this.level(ty * W + tx, owner);
+        if (o === 0) { if (!(l === prev || l === 2 || prev === 2)) return false; lc = l; }
+        else if (!(l === lc || l === 2 || lc === 2)) return false;
       }
+      prev = lc;
     }
     return true;
   }

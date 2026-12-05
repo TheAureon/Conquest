@@ -606,6 +606,7 @@ class Renderer {
       if (u.air) y = Math.max(y, 0) + 2.0 + Math.sin(u.bob * 2) * 0.08;
       else if (u.def.move === 'hover') y = Math.max(y, -0.12) + 0.12 + Math.sin(t * 3 + u.bob) * 0.03;
       else if (u.naval) y = (u.def.stealth ? -0.22 : -0.14) + Math.sin(t * 2 + u.bob) * 0.025;
+      else if (u.mcls === 'foot') y += this.climbAt(u);
       gr.position.set(x, y, z);
       gr.rotation.y = -u.angle;
       if (r.parts.turret) r.parts.turret.rotation.y = -((u.def.turret ? u.tAngle : u.angle) - u.angle);
@@ -636,7 +637,7 @@ class Renderer {
         gr.add(wg); r.wallChild = wg;
       }
       if (!r.placed) { gr.position.set(x, (b.def.onWater ? -0.12 : this.groundAt(x, z)) + (b.wallTower ? WALL_TOP : 0), z); r.placed = true; }
-      if (b.def.gate) gr.rotation.y = this.gateAngle(b);
+      if (b.def.gate || b.def.ramp) gr.rotation.y = this.gateAngle(b);
       if (b.burning && vis && Math.random() < 0.5 && this.particles.length < 4500) {
         const fx = x + (Math.random() - 0.5) * b.size * 0.7, fz = z + (Math.random() - 0.5) * b.size * 0.7, fy = gr.position.y + 0.4 + Math.random() * 0.3;
         this.particles.push({ x: fx, y: fy, z: fz, vx: 0, vy: 0.6 + Math.random() * 0.5, vz: 0, life: 0.6, max: 0.6, size: 0.25 + Math.random() * 0.2, c: Math.random() < 0.5 ? [1, 0.45, 0.1] : [1, 0.75, 0.2], glow: true, grow: -0.5 });
@@ -698,14 +699,26 @@ class Renderer {
     for (; k < this.selPool.length; k++) this.selPool[k].visible = false;
   }
 
-  // Gates turn so their posts line up with the wall segments next to them.
+  // Extra height of an infantry unit standing on a wall top or partway up a ramp.
+  climbAt(u) {
+    const g = this.game, tx = g.tileOf(u.x), ty = g.tileOf(u.y);
+    if (tx < 0 || ty < 0 || tx >= g.W || ty >= g.H) return 0;
+    const i = ty * g.W + tx, lv = g.path.level(i, u.owner);
+    if (lv === 1) return WALL_TOP;
+    if (lv !== 2) return 0;
+    const b = g.entities.get(g.bldAt[i]), a = b.gateRot || 0;
+    const along = (u.x - b.x) / TILE * Math.sin(a) + (u.y - b.y) / TILE * Math.cos(a);
+    return WALL_TOP * Util.clamp((along + 0.9) / 1.98, 0, 1);
+  }
+
+  // Gates turn so their posts line up with the wall segments next to them; ramps turn to climb onto one.
   gateAngle(b) {
     const g = this.game, dirs = [];
     for (const [c, rw] of HEX.neighbors(b.col, b.row)) {
       const i = g.cellIndex(c, rw);
       if (i < 0) continue;
       const n = g.entities.get(g.hexBld[i]);
-      if (!n || n.dead || !(n.def.wall || n.wallTower) || n.owner !== b.owner) continue;
+      if (!n || n.dead || !(n.def.wall || n.wallTower) || n.owner !== b.owner || (b.def.ramp && n.def.gate)) continue;
       const [nx, nz] = HEX.center(c, rw), [bx, bz] = HEX.center(b.col, b.row);
       dirs.push(Math.atan2(nx - bx, nz - bz));
     }
@@ -1146,8 +1159,14 @@ class Renderer {
       const need = c.owner < 0 ? 8 : 12, cc = g.players[c.capture.owner];
       this.bar(ctx, p.x, by, 60, c.capture.progress / need, cc ? cc.color : '#fff'); by += 7;
     }
-    if (c.upgrade) this.bar(ctx, p.x, by, 60, 1 - c.upgrade.t / c.upgrade.total, '#ffd23d');
-    else if (c.queue.length && c.owner === g.humanId) { const q = c.queue[0]; this.bar(ctx, p.x, by, 60, 1 - q.t / q.total, '#5ab4ff'); }
+    if (c.upgrade) { this.bar(ctx, p.x, by, 60, 1 - c.upgrade.t / c.upgrade.total, '#ffd23d'); by += 7; }
+    else if (c.queue.length && c.owner === g.humanId) { const q = c.queue[0]; this.bar(ctx, p.x, by, 60, 1 - q.t / q.total, '#5ab4ff'); by += 7; }
+    // Nation rules: restless cities show their unrest (orange, red near breaking away)
+    if (g.nat && c.owner >= 0 && (c.unrest || 0) >= 30 && (c.owner === g.humanId || g.isHumanTeam(c.owner))) {
+      this.bar(ctx, p.x, by, 60, c.unrest / 100, c.unrest >= 70 ? '#ff4d4d' : '#ff9d3d');
+      ctx.fillStyle = c.unrest >= 70 ? '#ff4d4d' : '#ff9d3d';
+      ctx.beginPath(); ctx.moveTo(p.x - 38, by - 2); ctx.lineTo(p.x - 33, by + 7); ctx.lineTo(p.x - 43, by + 7); ctx.closePath(); ctx.fill(); // warning marker
+    }
   }
 
   // ================================================================ icons (rendered from the 3D models)

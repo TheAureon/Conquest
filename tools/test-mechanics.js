@@ -134,7 +134,7 @@ ok(N.players[1].nat.target < N.players[0].nat.target, 'high taxes lower target s
 const villages = N.buildings.filter((b) => b.isCity && b.owner < 0);
 for (let k = 0; k < 3; k++) N.transferCity(villages[k], 0);
 for (let k = 3; k < 5; k++) N.transferCity(villages[k], 1);
-ok(N.players[0].nat.stab > 70, 'capturing raises stability');
+ok(N.players[0].nat.vic > 0, 'capturing counts as a victory (raises stability)');
 // capital move
 const oldCap = N.ent(N.players[0].capitalId), newCapId = villages[0].id, cr0 = N.players[0].credits;
 const mv = N.nat.moveCapital(0, newCapId);
@@ -169,18 +169,41 @@ ok(N.nat.independence(2) && N.nat.lordOf(2) === -1 && N.dip.get(2, 0) === 'war',
 // revolt
 const p1 = N.players[1];
 const before = N.buildings.filter((b) => !b.dead && b.isCity && b.owner === 1).length;
-p1.nat.stab = 0; N.nat.revolt(1);
-ok(N.buildings.filter((b) => !b.dead && b.isCity && b.owner === 1).length === before - 1, 'low stability: a city revolted');
+const rc1 = N.buildings.find((b) => !b.dead && b.isCity && b.owner === 1 && !b.capital);
+for (const u of N.units) if (u.owner === 1) { u.x = 5; u.y = 5; } // no garrison
+p1.nat.stab = 0; rc1.unrest = 90;
+N.nat.unrestTick();
+ok(rc1.unrestRate > 0.5 && rc1.unrest > 90, 'each city has its own unrest that low stability pushes up (' + rc1.unrestRate.toFixed(2) + '/s)');
+N.nat.rng = () => 0.99; // force the free-village outcome
+rc1.unrest = 100; N.nat.unrestTick();
+ok(N.buildings.filter((b) => !b.dead && b.isCity && b.owner === 1).length === before - 1 && rc1.owner === -1, 'a city at full unrest revolted');
+// breakaway nation
+N.nat.rng = Util.rng(5);
+const rc2 = N.buildings.find((b) => !b.dead && b.isCity && b.owner === 1 && !b.capital);
+const slots = N.players.filter((p) => p.dormant).length;
+ok(slots === NATION.rebelSlots && !N.players.find((p) => p.dormant).alive, 'spare slots wait for breakaway nations');
+if (rc2) {
+  ok(N.nat.breakaway(rc2) && N.players[rc2.owner].rebel, 'a restless city became a new nation');
+  const reb = N.players[rc2.owner];
+  ok(reb.alive && !reb.dormant && rc2.capital && N.dip.get(reb.id, 1) === 'war' && N.units.some((u) => u.owner === reb.id) && FACTION_NAMES.includes(reb.name), 'the new nation (' + reb.name + ') has a capital, troops and is at war with its old ruler');
+  run(N, 3);
+  ok(reb.alive && N.ais[reb.id], 'the new nation is run by an AI');
+}
+// victories lift stability
+const v0 = N.players[0].nat.vic;
+N.nat.victory(0, 4); N.nat.stabilityTick(N.players[0]);
+ok(N.players[0].nat.vic > v0 && N.players[0].nat.factors.some((f) => f[0] === 'Victories' && f[1] > 0), 'victories add stability');
 // gift + ascension
 for (const v of N.buildings.filter((b) => b.isCity && b.owner < 0).slice(0, 6)) N.transferCity(v, 0);
 N.updateEconomy();
 ok(N.nat.canAscend(0, 'commonwealth'), 'Commonwealth ascension available with 6+ cities');
-ok(N.nat.ascend(0, 'commonwealth') && /Commonwealth/.test(N.players[0].name) && N.players[0].stats.ascensions === 1, 'ascended: ' + N.players[0].name);
+const nm0 = N.players[0].name;
+ok(N.nat.ascend(0, 'commonwealth') && N.players[0].name === nm0 && N.players[0].stats.ascensions === 1, 'ascended and kept the nation name: ' + N.players[0].name);
 // world map regions
 const W8 = new Game({ mode: 'conquest', map: { kind: 'preset', id: 'world' }, seed: 3, nationRules: true, players: Array.from({ length: 8 }, (_, i) => ({ name: 'W' + i, color: PLAYER_COLORS[i], type: 'ai', difficulty: 'normal' })), startRes: 'normal', dipStart: 'neutral', alliances: true, peaceTime: 0 });
 ok(W8.nat.regions.length >= 5, 'world map has regional ascensions: ' + W8.nat.regions.map((r) => r.name).join(', '));
 run(W8, 120);
-ok(W8.players.every((p) => p.alive && p.nat.stab >= 0 && p.nat.stab <= 100), 'world map with 8 AIs runs under nation rules');
+ok(W8.players.filter((p) => !p.dormant).every((p) => p.alive && p.nat.stab >= 0 && p.nat.stab <= 100), 'world map with 8 AIs runs under nation rules');
 
 // ---------------------------------------------------------------- training, collision, walls, water
 let G = mk('conquest'); G.ais = [null, null];
@@ -212,6 +235,42 @@ ok(twr.wallTower && wl.dead && G.blocked[twr.tiles[0]] && G.hexBld[twr.cell] ===
 G.cmdDemolish(0, twr.id); G.cleanup();
 const back = G.ent(G.hexBld[twr.cell]);
 ok(back && back.type === 'wall' && back.built, 'cancelling an unfinished wall tower puts the wall back');
+// ramps: infantry walk onto walls only through a ramp
+{
+  const R = mk('conquest'); R.ais = [null, null];
+  const rc = R.ent(R.players[0].capitalId);
+  let line = null;
+  for (let r = 3; r < 7 && !line; r++) for (const [c0, r0] of HEX.ring(rc.col, rc.row, r)) {
+    const cells = [[c0, r0], [c0 + 1, r0], [c0 + 2, r0]];
+    const below = [c0 + 1, r0 + 2];
+    if (!line && cells.every(([c, rw]) => R.canPlace(0, 'wall', c, rw)) && R.canPlace(0, 'barracks', below[0], below[1])) line = cells;
+  }
+  ok(!!line, 'found a spot for a wall and ramp');
+  const ws = line.map(([c, rw]) => R.placeBuilding('wall', 0, c, rw, true));
+  R.updateEconomy();
+  const nb = HEX.neighbors(line[1][0], line[1][1]).find(([c, rw]) => R.canPlace(0, 'ramp', c, rw) && !line.some(([a, b]) => a === c && b === rw));
+  ok(!R.canPlace(0, 'ramp', rc.col + 9, rc.row + 9) || !!nb, 'ramps must touch your wall');
+  const sol = R.spawnUnit('rifleman', 0, 0, 0), tank = R.spawnUnit('tank', 0, 0, 0);
+  const st = R.cellTiles[R.cellIndex(nb[0], nb[1])][0];
+  sol.x = (st % R.W + 0.5) * TILE; sol.y = (((st / R.W) | 0) + 0.5) * TILE;
+  const wt = ws[1].tiles[0], wx = wt % R.W, wy = (wt / R.W) | 0;
+  ok(R.path.passable(wx, wy, 'foot', 0) && !R.path.passable(wx, wy, 'ground', 0) && !R.path.passable(wx, wy, 'foot', 1), 'wall tops are walkable for your infantry only');
+  const noRamp = R.path.find(st % R.W, (st / R.W) | 0, wx, wy, 'foot', 0);
+  const endA = noRamp && noRamp[noRamp.length - 1];
+  ok(!endA || endA[0] !== wx || endA[1] !== wy, 'without a ramp infantry cannot climb the wall');
+  const ramp = R.placeBuilding('ramp', 0, nb[0], nb[1], true);
+  ok(!R.blocked[ramp.tiles[0]], 'ramps have no collision');
+  const viaRamp = R.path.find(st % R.W, (st / R.W) | 0, wx, wy, 'foot', 0);
+  const endB = viaRamp && viaRamp[viaRamp.length - 1];
+  ok(endB && endB[0] === wx && endB[1] === wy, 'with a ramp infantry can path onto the wall');
+  sol.order = { type: 'move' }; R.requestPath(sol, (wx + 0.5) * TILE, (wy + 0.5) * TILE);
+  run(R, 15);
+  ok(R.onWall(sol), 'rifleman walked up the ramp and stands on the wall');
+  ok(R.weaponRange(sol, sol.def.weapon) > sol.def.weapon.range * TILE, 'infantry on walls shoot further');
+  const tp = R.path.find(st % R.W, (st / R.W) | 0, wx, wy, 'ground', 0);
+  const endT = tp && tp[tp.length - 1];
+  ok(!endT || endT[0] !== wx || endT[1] !== wy, 'tanks cannot go onto walls');
+}
 // water
 ok(TERRAIN[T.SHALLOW].ground === 0 && TERRAIN[T.FORD].ground > 0 && !TERRAIN[T.FORD].land, 'shallow water is not walkable; fords are (and count as water for harbors)');
 for (const style of ['continents', 'lakes', 'highlands', 'islands']) {

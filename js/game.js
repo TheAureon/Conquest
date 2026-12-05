@@ -66,6 +66,16 @@ class Game {
       orbitalReady: 0, terr: 0, holdTime: 0, power: 0, eliminatedAt: 0,
       stats: { kills: 0, losses: 0, captured: 0, built: 0, earnedC: 0, earnedX: 0, peakTerr: 0, peakCities: 0, dmg: 0, researched: 0, orbitals: 0, alliances: 0, peaces: 0, maxLevel: 1, citiesLost: 0, trained: {}, ascensions: 0, puppets: 0 },
     }));
+    // Nation rules: spare slots that a city breaking away can turn into a new nation mid-game
+    if (cfg.nationRules) for (let k = 0; k < NATION.rebelSlots; k++) {
+      const id = this.players.length;
+      this.players.push({
+        id, name: 'Rebels', color: REBEL_COLORS[k % REBEL_COLORS.length], skin: null, isHuman: false, difficulty: 'normal',
+        credits: 0, xenite: 0, popUnits: 0, popQueued: 0, popCap: 10, techs: new Set(), researching: new Set(), alive: false, dormant: true, rebel: true,
+        capitalId: 0, cities: 0, incomeC: 0, incomeX: 0, incomeMult: 1, orbitalReady: 0, terr: 0, holdTime: 0, power: 0, eliminatedAt: 0,
+        stats: { kills: 0, losses: 0, captured: 0, built: 0, earnedC: 0, earnedX: 0, peakTerr: 0, peakCities: 0, dmg: 0, researched: 0, orbitals: 0, alliances: 0, peaces: 0, maxLevel: 1, citiesLost: 0, trained: {}, ascensions: 0, puppets: 0 },
+      });
+    }
     this.humanId = this.players.findIndex((p) => p.isHuman);
     this.humanDefeated = false;
     this.dip = new Diplomacy(this);
@@ -88,6 +98,7 @@ class Game {
     this.computeTerritory();
     this.updateEconomy();
     for (const p of this.players) {
+      if (p.dormant) continue;
       const c = this.ent(p.capitalId);
       const start = [['engineer', -1.6, 1.8], ['engineer', 1.6, 1.8], ['rifleman', -1.6, -1.8], ['rifleman', 1.6, -1.8]];
       for (const [type, ox, oy] of start) this.spawnUnit(type, p.id, c.x + ox * TILE, c.y + oy * TILE);
@@ -218,8 +229,7 @@ class Game {
     // push units out of the footprint
     for (const u of this.units) {
       if (u.air || u.dead) continue;
-      const ti = this.tileOf(u.y) * this.W + this.tileOf(u.x);
-      if (this.blocked[ti]) this.unstick(u);
+      if (!this.path.passable(this.tileOf(u.x), this.tileOf(u.y), u.mcls, u.owner)) this.unstick(u);
     }
     return b;
   }
@@ -233,6 +243,7 @@ class Game {
       stuckT: 0, stuckN: 0, lastX: x, lastY: y, repathT: 0, retargetT: this.rng() * 0.4, air: def.move === 'air',
       kills: 0, bob: this.rng() * 6, aiTask: null, moving: false, fireT: -9,
       naval: def.move === 'naval', cargo: def.cargo ? [] : null, healT: 0,
+      mcls: def.move === 'ground' && def.armor === 'inf' ? 'foot' : def.move, // infantry can climb onto walls via ramps
     };
     this.entities.set(u.id, u);
     this.units.push(u);
@@ -493,6 +504,7 @@ class Game {
     if (def.onDeposit) { if (dep < 0 || this.map.deposits[dep].kind !== def.onDeposit) return false; }
     else if (dep >= 0) return false;
     if (this.mineAt(col, row)) return false;
+    if (def.ramp && !this.rampSpot(pid, col, row)) return false;
     if (def.coastal) {
       const coast = HEX.neighbors(col, row).some(([c, r]) => {
         const n = this.cellIndex(c, r);
@@ -501,6 +513,15 @@ class Game {
       if (!coast) return false;
     }
     return true;
+  }
+
+  // A ramp must touch one of your walls (or wall towers), not a gate.
+  rampSpot(pid, col, row) {
+    return HEX.neighbors(col, row).some(([c, r]) => {
+      const n = this.cellIndex(c, r);
+      const b = n >= 0 ? this.entities.get(this.hexBld[n]) : null;
+      return b && !b.dead && b.owner === pid && this.wallLike(b) && !b.def.gate;
+    });
   }
 
   mineAt(col, row) { return this.buildings.some((b) => !b.dead && b.def.mine && b.col === col && b.row === row); }
@@ -513,6 +534,7 @@ class Game {
     if (def.onDeposit === 'sea') return 'Must be on an offshore deposit (dark rings on the water)';
     if (def.mine === 'land') return 'Mines go on open land';
     if (def.mine === 'sea') return 'Naval mines go on open water';
+    if (def.ramp) return `Ramps go next to one of your walls, ${where}`;
     if (def.coastal) return `Harbors must be on the coast, ${where}`;
     return `Cannot build there — must be open land ${where}`;
   }
@@ -829,7 +851,7 @@ class Game {
     const d = u.dest;
     const sx = this.tileOf(u.x), sy = this.tileOf(u.y);
     const tx = Util.clamp(this.tileOf(d.x), 0, this.W - 1), ty = Util.clamp(this.tileOf(d.y), 0, this.H - 1);
-    const tp = this.path.find(sx, sy, tx, ty, u.def.move, u.owner);
+    const tp = this.path.find(sx, sy, tx, ty, u.mcls, u.owner);
     if (!tp) { u.path = null; u.arrived = true; return; }
     const pts = tp.map(([x, y]) => ({ x: (x + 0.5) * TILE, y: (y + 0.5) * TILE }));
     const last = tp[tp.length - 1];
@@ -857,7 +879,8 @@ class Game {
     const nx = d <= step ? wp.x : u.x + (dx / d) * step, ny = d <= step ? wp.y : u.y + (dy / d) * step;
     if (!u.air) {
       const ntx = this.tileOf(nx), nty = this.tileOf(ny);
-      if ((ntx !== this.tileOf(u.x) || nty !== this.tileOf(u.y)) && !this.path.passable(ntx, nty, u.def.move, u.owner)) {
+      const otx = this.tileOf(u.x), oty = this.tileOf(u.y);
+      if ((ntx !== otx || nty !== oty) && !this.path.passable(ntx, nty, u.mcls, u.owner)) {
         const wall = this.entities.get(this.bldAt[nty * this.W + ntx]);
         const w = u.def.weapon;
         if (wall && this.wallLike(wall) && this.hostile(u.owner, wall.owner) && w && w.ground && !w.navalOnly) {
@@ -865,6 +888,10 @@ class Game {
         } else if (!u.pathPending) {
           u.stuckT += dt * 2;
         }
+        return;
+      }
+      if ((ntx !== otx || nty !== oty) && u.mcls === 'foot' && !this.path.stepOK(oty * this.W + otx, nty * this.W + ntx, 'foot', u.owner)) {
+        u.stuckT += dt * 2;   // can't jump on or off a wall without a ramp
         return;
       }
     }
@@ -902,7 +929,10 @@ class Game {
   }
 
   unstick(u) {
-    const p = this.path.nearestPassable(this.tileOf(u.x), this.tileOf(u.y), u.def.move, 6, undefined, undefined, u.owner);
+    const tx = this.tileOf(u.x), ty = this.tileOf(u.y);
+    // foot units on the ground are put back on the ground, not on top of a nearby wall
+    const cls = u.mcls === 'foot' && !this.onWall(u) ? 'ground' : u.mcls;
+    const p = this.path.nearestPassable(tx, ty, cls, 6, undefined, undefined, u.owner) || this.path.nearestPassable(tx, ty, u.mcls, 6, undefined, undefined, u.owner);
     if (p) { u.x = (p[0] + 0.5) * TILE; u.y = (p[1] + 0.5) * TILE; }
   }
 
@@ -931,7 +961,7 @@ class Game {
       this.sepT = 0.5;
       for (const u of this.units) {
         if (u.dead || u.air) continue;
-        if (!this.path.passable(this.tileOf(u.x), this.tileOf(u.y), u.def.move, u.owner)) this.unstick(u);
+        if (!this.path.passable(this.tileOf(u.x), this.tileOf(u.y), u.mcls, u.owner)) this.unstick(u);
       }
     }
   }
@@ -939,7 +969,21 @@ class Game {
   shift(u, dx, dy) {
     const nx = u.x + dx, ny = u.y + dy;
     if (u.air) { u.x = Util.clamp(nx, 0, this.W * TILE - 1); u.y = Util.clamp(ny, 0, this.H * TILE - 1); return; }
-    if (this.path.passable(this.tileOf(nx), this.tileOf(ny), u.def.move, u.owner)) { u.x = nx; u.y = ny; }
+    const tx = this.tileOf(nx), ty = this.tileOf(ny);
+    if (!this.path.passable(tx, ty, u.mcls, u.owner)) return;
+    if (u.mcls === 'foot') {
+      const ox = this.tileOf(u.x), oy = this.tileOf(u.y);
+      if ((ox !== tx || oy !== ty) && !this.path.stepOK(oy * this.W + ox, ty * this.W + tx, 'foot', u.owner)) return;
+    }
+    u.x = nx; u.y = ny;
+  }
+
+  // Is this infantry unit standing on top of a friendly wall?
+  onWall(u) {
+    if (u.kind !== 'unit' || u.mcls !== 'foot') return false;
+    const tx = this.tileOf(u.x), ty = this.tileOf(u.y);
+    if (tx < 0 || ty < 0 || tx >= this.W || ty >= this.H) return false;
+    return this.path.level(ty * this.W + tx, u.owner) === 1;
   }
 
   // ------------------------------------------------------------------ combat helpers
@@ -968,6 +1012,7 @@ class Game {
   weaponRange(s, w) {
     let r = w.range;
     if (s.kind === 'building' && this.has(s.owner, 'fortify')) r += 1.5;
+    else if (s.kind === 'unit' && this.onWall(s)) r += 1;   // the high ground
     return r * TILE;
   }
 
@@ -978,9 +1023,10 @@ class Game {
     const dx = t.x - s.x, dy = t.y - s.y, n = Math.floor(Math.hypot(dx, dy) / (TILE * 0.4));
     let last = -2;
     const own = s.kind === 'building' ? s.cell : -3;
+    const tcell = t.kind === 'unit' && this.onWall(t) ? this.cellOfPoint(t.x, t.y) : -3; // a soldier on a wall can be shot at
     for (let k = 1; k < n; k++) {
       const ci = this.cellOfPoint(s.x + dx * k / n, s.y + dy * k / n);
-      if (ci === last || ci < 0 || ci === own) continue;
+      if (ci === last || ci < 0 || ci === own || ci === tcell) continue;
       last = ci;
       const id = this.hexBld[ci];
       if (!id) continue;
@@ -1093,6 +1139,7 @@ class Game {
     const armor = t.kind === 'unit' ? t.def.armor : 'bld';
     let dmg = raw * DMG[wtype][armor];
     if (this.nat && att >= 0) dmg *= this.nat.dmgMult(att);
+    if (t.kind === 'unit' && wtype !== 'shell' && wtype !== 'orbital' && this.onWall(t)) dmg *= 0.75; // cover on the wall
     if (dmg <= 0) return;
     t.hp -= dmg;
     t.lastHit = this.time;
@@ -1133,7 +1180,7 @@ class Game {
     if (e.kind === 'unit') {
       p.popUnits -= e.def.pop;
       p.stats.losses++;
-      if (this.nat) this.nat.onUnitLost(e.owner, e.def);
+      if (this.nat) { this.nat.onUnitLost(e.owner, e.def); if (killer >= 0 && killer !== e.owner) this.nat.victory(killer, (e.def.cost.c + (e.def.cost.x || 0) * 1.5) / 1600); }
       if (killer >= 0) this.players[killer].stats.kills++;
       if (src && src.kind === 'unit') src.kills = (src.kills || 0) + 1;
       if (e.cargo) for (const c of e.cargo) { c.dead = true; p.popUnits -= c.def.pop; p.stats.losses++; if (killer >= 0) this.players[killer].stats.kills++; }
@@ -1151,6 +1198,7 @@ class Game {
       this.emit({ t: 'fx', fx: 'rubble', x: e.x, y: e.y, size: e.size });
       this.emit({ t: 'sound', s: 'bigboom', x: e.x, y: e.y });
       if (e.owner === this.humanId && killer >= 0) this.note(this.humanId, `Our ${e.def.name} was destroyed.`, 'bad', { x: e.x, y: e.y });
+      if (this.nat && killer >= 0 && killer !== e.owner && !e.def.wall) this.nat.victory(killer, 0.4);
       this.terrDirty = this.terrDirty || !!e.def.onDeposit;
     }
   }
@@ -1509,7 +1557,7 @@ class Game {
     const old = c.owner, wasCapital = !!c.capital;
     c.owner = newOwner;
     c.capture = { owner: -1, progress: 0 };
-    if (this.nat) this.nat.onCityTransfer(old, newOwner, wasCapital && old >= 0);
+    if (this.nat) this.nat.onCityTransfer(old, newOwner, wasCapital && old >= 0, c);
     if (old >= 0) {
       const po = this.players[old];
       for (const q of c.queue) { po.popQueued -= UNITS[q.type].pop; }

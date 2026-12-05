@@ -222,11 +222,11 @@ const Progress = (() => {
 
   function matchContext(g, surrendered) {
     const me = g.humanId, p = g.players[me];
-    const ais = g.players.filter((x) => !x.isHuman);
+    const ais = g.players.filter((x) => !x.isHuman && !x.rebel);
     const dn = ais.map((x) => DIFF_N[x.difficulty] || 0);
     return {
       won: !!(g.over && g.winners && g.winners.includes(me)), surrendered: !!surrendered, mode: g.mode, reason: g.winReason || '',
-      time: g.time, nations: g.players.length, ais: ais.length, maxDiff: Math.max(0, ...dn), minDiff: dn.length ? Math.min(...dn) : 0,
+      time: g.time, nations: g.players.filter((x) => !x.rebel).length, ais: ais.length, maxDiff: Math.max(0, ...dn), minDiff: dn.length ? Math.min(...dn) : 0,
       real: ais.length >= 2 && Math.max(0, ...dn) >= 1, // a 'real' fight: 2+ AIs, at least one on Normal or harder
       diffs: ais.map((x) => x.difficulty), alliancesOn: g.cfg.alliances !== false, s: p.stats, unlockAll: P.unlockAll,
     };

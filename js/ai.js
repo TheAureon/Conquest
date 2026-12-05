@@ -406,6 +406,20 @@ class AIPlayer {
       }
     }
 
+    // --- garrison restless cities (Nation rules)
+    if (g.nat && !threat) {
+      const restless = this.cities.filter((c) => (c.unrest || 0) > 55 && (c.unrestRate || 0) > 0).sort((a, b) => b.unrest - a.unrest)[0];
+      if (restless) {
+        const near = this.army.filter((u) => Math.hypot(u.x - restless.x, u.y - restless.y) < TILE * 5).length;
+        const free = this.army.filter((u) => !u.aiTask && !u.air && Math.hypot(u.x - restless.x, u.y - restless.y) >= TILE * 5)
+          .sort((a, b) => Math.hypot(a.x - restless.x, a.y - restless.y) - Math.hypot(b.x - restless.x, b.y - restless.y)).slice(0, Math.max(0, 5 - near));
+        if (free.length) {
+          g.cmdMove(me, free.map((u) => u.id), restless.x, restless.y + TILE * 2, true);
+          for (const u of free) u.aiTask = { kind: 'defend', until: g.time + 60 };
+        }
+      }
+    }
+
     // --- expansion
     const maxExp = this.d.expansions + (g.time < 300 ? 1 : 0);
     if (this.expansions.size < maxExp) {
@@ -618,7 +632,8 @@ class AIPlayer {
     const g = this.g, nat = g.nat, me = this.pid, p = this.p;
     if (!nat || !p.alive) return;
     const n = p.nat;
-    if (n.stab < 38 && n.tax > 0) nat.setTax(me, n.tax - 1);
+    const restless = g.buildings.some((c) => !c.dead && c.isCity && c.owner === me && (c.unrest || 0) > 65);
+    if ((n.stab < 38 || restless) && n.tax > 0) nat.setTax(me, n.tax - 1);
     else if (n.stab > 72 && n.tax < (this.d.aggression > 1.1 ? 4 : 3) && n.target > 60) nat.setTax(me, n.tax + 1);
     if (!nat.hasCapital(me)) {
       const best = g.buildings.filter((b) => !b.dead && b.isCity && b.owner === me).sort((a, b) => b.level - a.level)[0];

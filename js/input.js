@@ -1,6 +1,26 @@
 'use strict';
 // Mouse & keyboard: selection, commands, camera, control groups, build placement.
 
+// "Select all ..." groups (the Select menu, ` key). key = the letter that picks it while the menu is open.
+const SELECT_GROUPS = [
+  { id: 'units', kind: 'unit', label: 'All units', icon: 'pop', key: 'a', f: () => true },
+  { id: 'army', kind: 'unit', label: 'Army', icon: 'sword', key: 'r', f: (u) => !!u.def.weapon },
+  { id: 'idle', kind: 'unit', label: 'Idle units', icon: 'pause', key: 'i', f: (u) => u.order.type === 'idle' && !u.target && !u.path },
+  { id: 'ground', kind: 'unit', label: 'Ground units', icon: 'flag', key: 'g', f: (u) => !u.air && !u.naval },
+  { id: 'inf', kind: 'unit', label: 'Infantry', icon: 'pop', key: 'f', f: (u) => !u.air && !u.naval && u.def.armor === 'inf' },
+  { id: 'veh', kind: 'unit', label: 'Vehicles', icon: 'bolt', key: 'v', f: (u) => !u.air && !u.naval && u.def.armor !== 'inf' },
+  { id: 'naval', kind: 'unit', label: 'Naval units', icon: 'anchor', key: 'n', f: (u) => u.naval },
+  { id: 'air', kind: 'unit', label: 'Air units', icon: 'wing', key: 'e', f: (u) => u.air },
+  { id: 'builders', kind: 'unit', label: 'Builders', icon: 'build', key: 'b', f: (u) => !!u.def.builder },
+  { id: 'transports', kind: 'unit', label: 'Transports', icon: 'play', key: 't', f: (u) => !!u.def.cargo },
+  { id: 'blds', kind: 'building', label: 'All buildings', icon: 'hexa', key: 'l', f: (b) => !b.isCity },
+  { id: 'cities', kind: 'building', label: 'Cities', icon: 'city', key: 'c', f: (b) => b.isCity },
+  { id: 'prod', kind: 'building', label: 'Production', icon: 'gear', key: 'p', f: (b) => !b.isCity && !!b.def.produces },
+  { id: 'def', kind: 'building', label: 'Defenses', icon: 'shield', key: 'd', f: (b) => !b.isCity && !!b.def.weapon },
+  { id: 'walls', kind: 'building', label: 'Walls, gates & ramps', icon: 'hexa', key: 'w', f: (b) => !b.wallTower && !!(b.def.wall || b.def.ramp) },
+  { id: 'eco', kind: 'building', label: 'Economy', icon: 'credits', key: 'k', f: (b) => !!(b.def.incC || b.def.incX) },
+];
+
 class Input {
   constructor(app) {
     this.app = app;
@@ -45,6 +65,25 @@ class Input {
     UI.resetCard();
   }
   ownSel() { const me = this.g.humanId; return this.selected().filter((e) => e.owner === me); }
+
+  // Everything of yours matching a group id ('units', 'cities', ...) or a type ('unit:rifleman', 'bld:barracks').
+  matching(what, onScreen) {
+    const g = this.g, me = g.humanId;
+    let kind, f;
+    if (what.startsWith('unit:')) { kind = 'unit'; const t = what.slice(5); f = (u) => u.type === t; }
+    else if (what.startsWith('bld:')) { kind = 'building'; const t = what.slice(4); f = (b) => (t === 'city' ? b.isCity : b.type === t && !b.isCity); }
+    else { const gr = SELECT_GROUPS.find((x) => x.id === what); if (!gr) return []; kind = gr.kind; f = gr.f; }
+    const vis = (o) => { const p = this.r.worldToScreen(o.x, o.y, 0.2); return !p.behind && p.x >= 0 && p.y >= 0 && p.x <= this.r.vw && p.y <= this.r.vh; };
+    const pool = kind === 'unit' ? g.units : g.buildings;
+    return pool.filter((o) => !o.dead && !o.boarded && o.owner === me && !(o.def && o.def.mine) && f(o) && (!onScreen || vis(o)));
+  }
+  selectAll(what, add, onScreen) {
+    const list = this.matching(what, onScreen);
+    if (!list.length) { UI.flashHint('You have none of those' + (onScreen ? ' on screen' : '')); Sound.play('error'); return 0; }
+    this.setSelection(add ? this.ownSel().filter((e) => e.kind === list[0].kind).concat(list.filter((e) => !this.sel.has(e.id))) : list);
+    Sound.play('select');
+    return list.length;
+  }
 
   setMode(m) {
     this.mode = m;
@@ -300,6 +339,12 @@ class Input {
       if (this.sel.size) { this.setSelection([]); return; }
       UI.openPause(); return;
     }
+    if (UI.selectMenuOpen() && !UI.isModalOpen()) {
+      if (k === 'Escape' || k === '`' || k === '~') { e.preventDefault(); UI.toggleSelectMenu(false); return; }
+      if (k.length === 1 && !e.ctrlKey && !e.metaKey && UI.selectMenuKey(k.toLowerCase(), e.shiftKey)) { e.preventDefault(); return; }
+    }
+    if ((k === '`' || k === '~') && !UI.isModalOpen()) { e.preventDefault(); UI.toggleSelectMenu(); return; }
+    if ((k === 'a' || k === 'A') && (e.ctrlKey || e.metaKey) && !UI.isModalOpen()) { e.preventDefault(); this.selectAll('units', e.shiftKey); return; }
     if (UI.isModalOpen()) {
       if ((k === 'F2' && UI.getModalKind() === 'research') || (k === 'F3' && UI.getModalKind() === 'diplomacy') || (k === 'F4' && UI.getModalKind() === 'nation')) UI.closeModal();
       return;

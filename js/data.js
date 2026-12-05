@@ -38,7 +38,7 @@ const UNITS = {
     name: 'Engineer', desc: 'Builds and repairs structures. Captures villages twice as fast as soldiers.',
     cost: { c: 50, x: 0 }, pop: 1, hp: 50, armor: 'inf', speed: 1.8, sight: 5, move: 'ground', radius: 6,
     capture: 2, buildTime: 10, producer: 'city', builder: true,
-    builds: ['barracks', 'factory', 'hangar', 'harbor', 'hospital', 'lab', 'depot', 'radar', 'farm', 'extractor', 'goldmine', 'wall', 'gate', 'turret', 'cannonturret', 'samsite', 'plasmatower', 'mine'],
+    builds: ['barracks', 'factory', 'hangar', 'harbor', 'hospital', 'lab', 'depot', 'radar', 'farm', 'extractor', 'goldmine', 'wall', 'gate', 'ramp', 'turret', 'cannonturret', 'samsite', 'plasmatower', 'mine'],
   },
   rifleman: {
     name: 'Rifleman', desc: 'Cheap, versatile infantry. Good against infantry, can hit aircraft.',
@@ -250,6 +250,10 @@ const BUILDINGS = {
     name: 'Gate', desc: 'Part of a wall that lets you and your allies through, but blocks enemies.', cost: { c: 40, x: 0 }, hp: 800,
     size: 1, buildTime: 6, sight: 3, wall: true, gate: true,
   },
+  ramp: {
+    name: 'Ramp', desc: 'Cheap stairs up onto your walls. Build it next to a wall and it turns to face it. Infantry on walls shoot further and take less damage.',
+    cost: { c: 20, x: 0 }, hp: 350, size: 1, buildTime: 3, sight: 2, ramp: true,
+  },
   cannonturret: {
     name: 'Cannon Turret', desc: 'Anti-tank turret. Heavy cannon, ground targets only.', cost: { c: 200, x: 20 },
     hp: 900, size: 1, buildTime: 18, sight: 7,
@@ -314,6 +318,8 @@ const AI_DIFF = {
 const START_RES = { low: { c: 300, x: 50 }, normal: { c: 600, x: 150 }, high: { c: 1500, x: 400 } };
 
 const PLAYER_COLORS = ['#3d8bff', '#ff4d4d', '#3ddc84', '#ffd23d', '#b061ff', '#ff8c2e', '#2ee6e6', '#ff5fb4'];
+// nations that break away mid-game (Nation rules)
+const REBEL_COLORS = ['#c28a4a', '#a6d63a', '#eef0f2'];
 const COLOR_NAMES = ['Blue', 'Red', 'Green', 'Yellow', 'Purple', 'Orange', 'Cyan', 'Pink'];
 const NEUTRAL_COLOR = '#9aa0a6';
 

@@ -141,6 +141,7 @@ const UI = (() => {
       if (a === 'research') openResearch();
       if (a === 'diplomacy') openDiplomacy();
       if (a === 'nation') openNation();
+      if (a === 'select') toggleSelectMenu();
       if (a === 'menu') openPause();
       if (a === 'help') openHelp(true);
       if (a === 'orbital') App.input.startOrbital();
@@ -169,6 +170,16 @@ const UI = (() => {
       if (el && !el.contains(e.relatedTarget)) hideTip();
     });
     onPress($('#selection'), onSelectionClick);
+    $('#selmenu').addEventListener('click', (e) => {
+      if (e.target.id === 'sm-onscreen') { settings.selOnScreen = e.target.checked; saveSettings(); renderSelectMenu(); return; }
+      const b = e.target.closest('[data-sel]');
+      if (!b) return;
+      if (App.input.selectAll(b.dataset.sel, e.shiftKey, !!settings.selOnScreen) && !e.shiftKey) toggleSelectMenu(false);
+      else renderSelectMenu();
+    });
+    document.addEventListener('mousedown', (e) => {
+      if (selMenuOpen && !e.target.closest('#selmenu') && !e.target.closest('#select-btn')) toggleSelectMenu(false);
+    });
     $('#notes').addEventListener('click', (e) => {
       const n = e.target.closest('.note');
       if (n && n.dataset.x) App.renderer.centerOn(+n.dataset.x, +n.dataset.y);
@@ -354,6 +365,7 @@ const UI = (() => {
 
   // ================================================================ game start
   function onGameStart() {
+    if (selMenuOpen) toggleSelectMenu(false);
     showScreen('hud');
     document.body.classList.remove('spectating');
     closeModal();
@@ -445,7 +457,7 @@ const UI = (() => {
     let html = `<div class="sb-head"><span>${ic('flag')} Nations</span><span class="sb-obj">${objective}</span>${ic('chevron', 'chev')}</div>`;
     if (!settings.sbCollapsed) {
       html += '<div class="sb-rows">';
-      const ps = g.players.slice().sort((a, b) => (b.alive - a.alive) || (terr ? b.terr - a.terr : b.cities - a.cities));
+      const ps = g.players.filter((p) => !p.dormant).sort((a, b) => (b.alive - a.alive) || (terr ? b.terr - a.terr : b.cities - a.cities));
       for (const p of ps) {
         const r = me >= 0 ? g.dip.get(me, p.id) : 'neutral';
         const val = terr ? (p.terr * 100).toFixed(0) + '%' : p.cities;
@@ -654,7 +666,7 @@ const UI = (() => {
     { id: 'airsea', label: 'Air & Sea', icon: 'bolt', items: ['drone', 'chopper', 'gunship', 'builderboat', 'speedboat', 'barge', 'destroyer', 'submarine'] },
     { id: 'economy', label: 'Economy', icon: 'credits', items: ['farm', 'extractor', 'goldmine', 'oilrig', 'depot', 'lab', 'radar'] },
     { id: 'military', label: 'Military', icon: 'build', items: ['barracks', 'factory', 'hangar', 'harbor', 'hospital'] },
-    { id: 'defense', label: 'Defense', icon: 'shield', items: ['wall', 'gate', 'turret', 'cannonturret', 'samsite', 'plasmatower', 'mine', 'navalmine'] },
+    { id: 'defense', label: 'Defense', icon: 'shield', items: ['wall', 'gate', 'ramp', 'turret', 'cannonturret', 'samsite', 'plasmatower', 'mine', 'navalmine'] },
   ];
   let tab = 0;
 
@@ -826,6 +838,17 @@ const UI = (() => {
     return `${ic('check')}${esc(e.def.desc)}`;
   }
 
+  // Nation rules: every city has its own unrest bar; at 100 it breaks away.
+  function unrestRow(e) {
+    const g = App.game;
+    if (!g.nat || !e.isCity || e.owner < 0) return '';
+    if (e.capital) return `<div class="unrest-row calm">${ic('star')}<span>Capital — never revolts</span></div>`;
+    const u = e.unrest || 0, r = e.unrestRate || 0;
+    const f = g.nat.unrestFactors(e);
+    const tip = '<b>Unrest</b> — at 100 the city breaks away (sometimes as a new nation).<br>' + f.map(([l, v]) => `${esc(l)}: <b>${v > 0 ? '+' : ''}${v.toFixed(2)}/s</b>`).join('<br>');
+    const colr = u > 70 ? 'var(--bad)' : u > 40 ? 'var(--warn)' : 'var(--good)';
+    return `<div class="unrest-row" data-tip="${esc(tip)}"><span class="ulab">${ic('warn')}Unrest</span><span class="hpbar"><i style="width:${u}%;background:${colr}"></i></span><span class="uval">${Math.round(u)}<em class="${r > 0.01 ? 'bad' : r < -0.01 ? 'good' : ''}">${r > 0.01 ? '▲' : r < -0.01 ? '▼' : ''}${Math.abs(r) >= 0.01 ? Math.abs(r).toFixed(1) + '/s' : ''}</em></span></div>`;
+  }
   const chip = (icon, label, val, cls = '') => `<span class="chip ${cls}">${ic(icon)}<em>${label}</em><b>${val}</b></span>`;
 
   function updateSelection() {
@@ -875,6 +898,7 @@ const UI = (() => {
       chips += chip('shield', 'Armor', ARMOR_NAMES[e.def.armor]) + chip('speed', 'Speed', e.def.speed);
       if (e.def.capture) chips += chip('flag', 'Capture', e.def.capture + '×');
       if (e.kills) chips += chip('target', 'Kills', e.kills);
+      if (g.onWall(e)) chips += chip('shield', 'On the wall', '+1 range, −25% dmg', 'c');
       if (w) {
         const st = strengths(w);
         side = `<div class="matchup">${st.strong.length ? `<div class="good">${ic('check')}Strong vs ${st.strong.join(', ')}</div>` : ''}${st.weak.length ? `<div class="bad">${ic('warn')}Weak vs ${st.weak.join(', ')}</div>` : ''}${!w.air ? `<div class="bad">${ic('warn')}Can't hit aircraft</div>` : ''}</div>`;
@@ -912,6 +936,8 @@ const UI = (() => {
         turret: 'Shoots enemies in range automatically — ground and air.',
         plasmatower: 'Heavy defense tower. Shoots ground and air.',
         radar: 'Reveals a huge area — very useful in Fog of War.',
+        ramp: 'Infantry walk up here onto your walls. Click a wall with infantry selected to send them up.',
+        wall: 'Build a Ramp next to it so infantry can stand on top: they shoot further and take less damage.',
       };
       const t = !e.built ? 'Idle Engineers come and build this automatically. You can also select Engineers and click it.' : tips[e.type];
       if (t) side = `<div class="side-hint">${t}</div>`;
@@ -924,6 +950,7 @@ const UI = (() => {
         <div class="sel-name">${title}${ownerTag}</div>
         <div class="sel-status">${statusText(e)}</div>
         <div class="hp-row"><span class="hpbar big"><i style="width:${k * 100}%;background:${k > 0.6 ? 'var(--good)' : k > 0.25 ? 'var(--warn)' : 'var(--bad)'}"></i></span><span class="hptext">${Math.ceil(e.hp)} / ${Math.ceil(e.maxHp)}</span></div>
+        ${unrestRow(e)}
         <div class="chips">${chips}</div>
       </div>
       <div class="sel-side">${side}</div></div>` + actionsHtml();
@@ -970,6 +997,51 @@ const UI = (() => {
     hideTip();
   }
   function isModalOpen() { return !!modalKind; }
+
+  // ---------------------------------------------------------------- Select menu (` key)
+  let selMenuOpen = false;
+  function selectMenuOpen() { return selMenuOpen; }
+  function toggleSelectMenu(force) {
+    selMenuOpen = force === undefined ? !selMenuOpen : !!force;
+    const el = $('#selmenu');
+    el.classList.toggle('hidden', !selMenuOpen);
+    $('#select-btn').classList.toggle('on', selMenuOpen);
+    if (selMenuOpen) renderSelectMenu();
+  }
+  function renderSelectMenu() {
+    const g = App.game, inp = App.input, me = g.humanId, el = $('#selmenu');
+    if (!g || me < 0) return;
+    const onScr = !!settings.selOnScreen;
+    const row = (what, icon, label, key) => {
+      const n = inp.matching(what, onScr).length;
+      return `<button class="sm-item ${n ? '' : 'none'}" data-sel="${what}">${ic(icon)}<span>${label}</span><b>${n}</b>${key ? `<kbd>${key.toUpperCase()}</kbd>` : ''}</button>`;
+    };
+    let h = `<div class="sm-head">${ic('target')}<span>Select all</span><label class="sm-opt"><input type="checkbox" id="sm-onscreen" ${onScr ? 'checked' : ''}> Only on screen</label></div>`;
+    h += '<div class="sm-cols"><div class="sm-col"><div class="sm-title">Units</div>';
+    for (const gr of SELECT_GROUPS.filter((x) => x.kind === 'unit')) h += row(gr.id, gr.icon, gr.label, gr.key);
+    h += '</div><div class="sm-col"><div class="sm-title">Buildings</div>';
+    for (const gr of SELECT_GROUPS.filter((x) => x.kind === 'building')) h += row(gr.id, gr.icon, gr.label, gr.key);
+    h += '</div></div>';
+    // every type you own
+    const ut = {}, bt = {};
+    for (const u of g.units) if (!u.dead && !u.boarded && u.owner === me) ut[u.type] = (ut[u.type] || 0) + 1;
+    for (const b of g.buildings) if (!b.dead && b.owner === me && !b.def.mine) { const t = b.isCity ? 'city' : b.type; bt[t] = (bt[t] || 0) + 1; }
+    const col = g.players[me].color;
+    const chipRow = (map, pre, names) => Object.keys(map).map((t) => `<button class="sm-type" data-sel="${pre}${t}" data-tip="All your ${esc(names(t))}"><img src="${Sprites.icon(t, col, 30)}"><b>${map[t]}</b></button>`).join('');
+    if (Object.keys(ut).length) h += `<div class="sm-title">By unit type</div><div class="sm-types">${chipRow(ut, 'unit:', (t) => UNITS[t].name)}</div>`;
+    if (Object.keys(bt).length) h += `<div class="sm-title">By building type</div><div class="sm-types">${chipRow(bt, 'bld:', (t) => (t === 'city' ? 'cities' : BUILDINGS[t].name))}</div>`;
+    h += `<div class="sm-foot">Press a letter to pick · <kbd>Shift</kbd> adds to the selection · <kbd>Ctrl</kbd>+<kbd>A</kbd> all units · <kbd>Tab</kbd> army</div>`;
+    el.innerHTML = h;
+    const btn = $('#select-btn').getBoundingClientRect();
+    el.style.top = Math.round(btn.bottom + 6) + 'px';
+    el.style.left = Math.round(Math.max(8, Math.min(window.innerWidth - el.offsetWidth - 8, btn.left + btn.width / 2 - el.offsetWidth / 2))) + 'px';
+  }
+  function selectMenuKey(k, shift) {
+    const gr = SELECT_GROUPS.find((x) => x.key === k);
+    if (!gr) return false;
+    if (App.input.selectAll(gr.id, shift, !!settings.selOnScreen)) toggleSelectMenu(false);
+    return true;
+  }
   function getModalKind() { return modalKind; }
   const closeBtn = (id) => `<button class="iconbtn" id="${id}" data-tip="Close (Esc)">${ic('close')}</button>`;
 
@@ -1037,10 +1109,10 @@ const UI = (() => {
         ${card('flag', 'Capture villages', 'Drag a box around your soldiers, then click a grey village. They capture it by standing next to it. Enemy cities must be bombarded below 25% HP first.')}
         ${card('build', 'Build & train', 'Use the build bar at the bottom right. Click a building, then click where it goes — your nearest free Engineer goes and builds it. Train more Engineers at a city to build faster. Click a unit to train it at your nearest building.')}
         ${card('diplomacy', 'Make friends — or enemies', 'Everyone starts Neutral. Offer Peace for trade income, form Alliances to win together, or declare War. Breaking a treaty angers everyone.')}
- ${card('build', 'Walls & defenses', 'In the Defense tab, drag to build <b>Walls</b>; <b>Gates</b> let only you and allies through. Turrets, Missile Defense and hidden Mines guard your borders. Buildings below half health burn until repaired.')}
+ ${card('build', 'Walls & defenses', 'In the Defense tab, drag to build <b>Walls</b>; <b>Gates</b> let only you and allies through. Build a <b>Ramp</b> next to a wall and your infantry can stand on top (+1 range, less damage). Turrets, Missile Defense and hidden Mines guard your borders. Buildings below half health burn until repaired.')}
         ${card('diplomacy', 'Ships & transports', 'Build a <b>Harbor</b> on the coast for boats. Builder Boats claim offshore oil. Select units and click a Transporter, Helicopter or Barge to board; press <kbd>G</kbd> to unload.')}
         ${card('research', 'Research', 'Build a Research Lab and press <kbd>F2</kbd> to unlock tanks, aircraft, plasma weapons, Titan Walkers and Orbital Strikes.')}
-        ${card('crown', 'Nation rules', 'When on (match setup), open Nation with <kbd>F4</kbd>: pick a government, set taxes, keep <b>stability</b> up (below 25, cities revolt), move your capital, trade xenite on the world market and <b>Ascend</b> into a grander nation. In Diplomacy you can trade cities for peace and turn beaten rivals into <b>puppet states</b>.')}
+        ${card('crown', 'Nation rules', 'When on (match setup), open Nation with <kbd>F4</kbd>: pick a government, set taxes, keep <b>stability</b> up (victories raise it) so the <b>unrest</b> of each city stays low (at 100 a city breaks away, sometimes as a new nation), move your capital, trade xenite on the world market and <b>Ascend</b> into a grander nation. In Diplomacy you can trade cities for peace and turn beaten rivals into <b>puppet states</b>.')}
       </div>
       <div class="help-cols"><div>
       <h3>Mouse</h3>
@@ -1060,6 +1132,7 @@ const UI = (() => {
         <tr><td><kbd>U</kbd> · <kbd>G</kbd> · <kbd>Del</kbd></td><td>Grow city · Unload · Demolish</td></tr>
         <tr><td><kbd>Ctrl</kbd>+<kbd>1–9</kbd> / <kbd>1–9</kbd></td><td>Save / recall a group</td></tr>
         <tr><td><kbd>Tab</kbd> · <kbd>H</kbd> · <kbd>Space</kbd></td><td>Army · Capital · Last alert</td></tr>
+        <tr><td><kbd>\`</kbd> then a letter · <kbd>Ctrl</kbd>+<kbd>A</kbd></td><td>Select all of a kind (units, infantry, air, cities, barracks…) · All units</td></tr>
         <tr><td><kbd>[ ]</kbd> · <kbd>Backspace</kbd></td><td>Rotate in steps · Reset camera</td></tr>
         <tr><td><kbd>F2</kbd> · <kbd>F3</kbd> · <kbd>F4</kbd></td><td>Research · Diplomacy · Nation</td></tr>
         <tr><td><kbd>P</kbd> · <kbd>Esc</kbd></td><td>Pause · Menu</td></tr>
@@ -1140,7 +1213,7 @@ const UI = (() => {
         <div class="stab-meter ${sc}"><i style="width:${Math.round(n.stab)}%"></i><span class="tgt" style="left:${Math.round(n.target)}%" data-tip="Where stability is heading"></span><span class="rv" style="left:${NATION.revoltBelow}%"></span></div>
         <div class="stab-nums"><b class="${sc}">${Math.round(n.stab)}</b><small>heading to <b>${Math.round(n.target)}</b> · credit income ×${nat.stabIncome(me).toFixed(2)}</small></div>
         <ul class="factors">${n.factors.map(([l, v]) => `<li><span>${esc(l)}</span><b class="${v > 0 ? 'good' : v < 0 ? 'bad' : ''}">${v > 0 ? '+' : ''}${v}</b></li>`).join('')}</ul>
-        ${n.stab < NATION.revoltBelow ? `<p class="mh-help warnbox">${ic('warn')}Unrest! Cities far from your capital may revolt and break away.</p>` : `<p class="hint-s">War exhaustion grows while you are at war and lose units, and fades in peace. Below ${NATION.revoltBelow} stability, cities may revolt.</p>`}
+        ${n.stab < NATION.revoltBelow ? `<p class="mh-help warnbox">${ic('warn')}Stability is very low: every city's unrest is climbing fast. Garrison them or lower taxes.</p>` : `<p class="hint-s">Victories (kills, captures, beaten rivals) raise stability and fade slowly. War exhaustion grows while you fight and fades in peace. Stability above ~52 calms your cities' unrest; below it, unrest grows.</p>`}
         ${n.tribute ? `<p class="hint-s">Paying ${ic('credits')}${n.tribute.toFixed(1)}/s tribute to your overlord.</p>` : ''}</section>`;
       // taxes + capital
       const cap = nat.capitalOf(me), cd = nat.capitalCooldown(me), cost = nat.capitalCost(me);
@@ -1156,6 +1229,15 @@ const UI = (() => {
           <p class="hint-s">Make another city your capital for ${ic('credits')}${cost}${cap ? ' (−5 stability)' : ''}${cd > 0 ? ` · ready in ${Math.ceil(cd)}s` : ''}.</p>` : '<p class="hint-s">Capture more cities to be able to move your capital.</p>';
       }
       html += '</section>';
+      // per-city unrest
+      const restless = g.buildings.filter((b) => !b.dead && b.isCity && b.owner === me && !b.capital).sort((a, b) => (b.unrest || 0) - (a.unrest || 0));
+      if (restless.length) {
+        html += `<section class="nat-card"><h3 class="sect">${ic('warn')} City unrest</h3><ul class="factors unrest-list">${restless.slice(0, 8).map((c) => {
+          const u = c.unrest || 0, r = c.unrestRate || 0, cls = u > 70 ? 'bad' : u > 40 ? 'warn' : 'good';
+          return `<li data-city="${c.id}" data-tip="Click to look at ${esc(c.name)}"><span>${esc(c.name)}</span><span class="hpbar"><i style="width:${u}%;background:var(--${cls})"></i></span><b class="${cls}">${Math.round(u)}${r > 0.01 ? ' ▲' : r < -0.01 ? ' ▼' : ''}</b></li>`;
+        }).join('')}</ul>
+        <p class="hint-s">At 100 unrest a city breaks away — as a free village, or sometimes as a new nation at war with you. Troops nearby, hospitals and high stability calm it; recent conquest, distance from the capital and sieges stir it up.</p></section>`;
+      }
       // market
       const m = nat.market, trend = m.hist.length > 1 ? m.price - m.hist[Math.max(0, m.hist.length - 7)] : 0;
       const mbtn = (kind, a) => { const q = nat.quote(kind, a), ok = kind === 'buy' ? p.credits >= q : p.xenite >= a; return `<button class="btn small" data-${kind}="${a}" ${ok ? '' : 'disabled'}>${ic('xenite')}${a}<em>${kind === 'buy' ? '−' : '+'}${q} ${ic('credits')}</em></button>`; };
@@ -1189,8 +1271,9 @@ const UI = (() => {
     render();
     $('#modal-box').onpointerdown = (e) => {
       if (e.button !== 0) return;
-      const me = g.humanId, nat = g.nat, b = e.target.closest('[data-tax],[data-cap],[data-buy],[data-sell],[data-gov],[data-asc]');
+      const me = g.humanId, nat = g.nat, b = e.target.closest('[data-tax],[data-cap],[data-buy],[data-sell],[data-gov],[data-asc],[data-city]');
       if (!b || b.disabled || !g.players[me].alive) return;
+      if (b.dataset.city) { const c = g.ent(+b.dataset.city); if (c && !c.dead) { closeModal(); App.renderer.centerOn(c.x, c.y); App.input.setSelection([c]); } return; }
       const d = b.dataset;
       if (d.tax != null) { nat.setTax(me, +d.tax); Sound.play('click'); }
       else if (d.cap) { const r = nat.moveCapital(me, +d.cap); if (!r.ok) { flashHint(r.reason); Sound.play('error'); } else Sound.play('complete'); }
@@ -1247,7 +1330,7 @@ const UI = (() => {
       if (dip.peaceLocked()) html += `<p class="mh-help calmbox">${ic('peace')}Peace period: war can't be declared yet (see the timer at the top of the screen).</p>`;
       html += '<div class="nations">';
       for (const p of g.players) {
-        if (p.id === me) continue;
+        if (p.id === me || p.dormant) continue;
         const r = me >= 0 ? dip.get(me, p.id) : 'neutral';
         const op = me >= 0 ? dip.op(p.id, me) : 0;
         const ratio = p.power / myP;
@@ -1274,11 +1357,12 @@ const UI = (() => {
       }
       html += '</div>';
       html += '<details class="world"><summary>World relations — who is at war with whom</summary><table class="matrix"><tr><th></th>';
-      for (const p of g.players) html += `<th><span style="color:${p.color}">■</span></th>`;
+      const real = g.players.filter((p) => !p.dormant);
+      for (const p of real) html += `<th><span style="color:${p.color}">■</span></th>`;
       html += '</tr>';
-      for (const a of g.players) {
+      for (const a of real) {
         html += `<tr><th class="mname"><span style="color:${a.color}">■</span> ${esc(a.name)}</th>`;
-        for (const b of g.players) {
+        for (const b of real) {
           if (a.id === b.id) { html += '<td>—</td>'; continue; }
           const r = dip.get(a.id, b.id);
           html += `<td class="m-${r}" data-tip="${esc(a.name)} – ${esc(b.name)}: ${REL_LABEL[r]}">${!a.alive || !b.alive ? '·' : r === 'war' ? '⚔' : r === 'alliance' ? '★' : r === 'peace' ? '♥' : ''}</td>`;
@@ -1334,7 +1418,7 @@ const UI = (() => {
   function statsTable() {
     const g = App.game;
     let h = '<table class="stats-table"><tr><th>Nation</th><th>Result</th><th>Most cities</th><th>Captured</th><th>Kills</th><th>Losses</th><th>Most land</th><th>Credits earned</th></tr>';
-    const ps = g.players.slice().sort((a, b) => (b.alive - a.alive) || (b.eliminatedAt - a.eliminatedAt) || (b.cities - a.cities));
+    const ps = g.players.filter((p) => !p.dormant).sort((a, b) => (b.alive - a.alive) || (b.eliminatedAt - a.eliminatedAt) || (b.cities - a.cities));
     for (const p of ps) {
       const st = g.winners && g.winners.includes(p.id) ? '<span class="good">Victorious</span>' : p.alive ? 'Survived' : `<span class="muted">Out at ${Util.fmtTime(p.eliminatedAt)}</span>`;
       h += `<tr class="${p.id === g.humanId ? 'me' : ''}"><td><span class="dot" style="background:${p.color}"></span>${esc(p.name)}</td><td>${st}</td><td>${p.stats.peakCities}</td><td>${p.stats.captured}</td><td>${p.stats.kills}</td><td>${p.stats.losses}</td><td>${(p.stats.peakTerr * 100).toFixed(1)}%</td><td>${Util.fmt(p.stats.earnedC)}</td></tr>`;
@@ -1664,5 +1748,6 @@ const UI = (() => {
     init, showScreen, onGameStart, openCareer, renderBadge, update, onEvent, cardKey, flashHint, setHint, note, settings,
     openResearch, openDiplomacy, openNation, openPause, openHelp, closeModal, isModalOpen, getModalKind, confirm,
     resetCard: () => { cardSig = ''; selSig = null; },
+    selectMenuOpen, toggleSelectMenu, selectMenuKey,
   };
 })();

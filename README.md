@@ -37,6 +37,7 @@ Open `index.html` in a modern browser with WebGL. There's no build step, no inst
   - In Territory mode you build inside your hexagon borders.
 - **Training**: click a unit in the build bar and it's trained at the building you have selected (the least busy one if you selected several). With no producer selected, it goes to your least-busy building that makes it.
 - **Commanding**: select units (drag a box), then **left-click** the ground to move or an enemy to attack. Units fight anything they meet on the way. Right-click works too.
+- **Select all**: the **Select** button (or the `` ` `` key) opens a menu to grab everything of a kind at once: all units, army, idle units, ground units, infantry, vehicles, naval, air, builders, transports; all buildings, cities, production buildings, defenses, walls/gates/ramps, economy; or any single unit or building type you own. While it's open, a letter picks a group, Shift adds to your selection, and "Only on screen" limits it to what you can see. `Ctrl+A` selects all units.
 - **Economy**:
   - **Credits** come from cities, Farms, Gold Mines (on gold deposits) and trade with your treaty partners.
   - **Xenite** comes from Extractors on purple crystals, Offshore Oil Rigs at sea, and a trickle from cities.
@@ -47,6 +48,7 @@ Open `index.html` in a modern browser with WebGL. There's no build step, no inst
   - Walls block direct fire: units and turrets can't shoot through an enemy wall, so they hit the wall first. Artillery shells and aircraft fire over them.
   - You can build turrets and other defenses on top of your own walls. The wall becomes a wall tower that keeps blocking like a wall.
   - Gates turn automatically to line up with the walls next to them.
+  - **Ramps** (cheap) go next to one of your walls and turn to face it on their own. Infantry walk up a ramp onto your walls and along the wall tops (click a wall to send them up). On a wall they get +1 range and take 25% less damage (except from artillery). Vehicles can't climb, and units only get on or off a wall through a ramp.
 - **Collision**: only cities, walls, gates and wall towers block movement. Units walk around and between every other building.
 - **Fire**: buildings below half health catch fire and keep burning until an Engineer repairs them.
 - **Mines**: Anti-Tank Mines and Naval Mines are invisible to enemies and explode under enemy vehicles or ships.
@@ -78,7 +80,7 @@ different damage against infantry, light, heavy, air and structure armor.
 
 | Base | Economy | Defense |
 |---|---|---|
-| Barracks, War Factory, Hangar, Harbor, Hospital, Research Lab, Supply Depot, Radar Array | Farm, Xenite Extractor, Gold Mine, Offshore Oil Rig | Wall, Gate, Defense Turret, Cannon Turret, Missile Defense, Plasma Spire, Anti-Tank Mine, Naval Mine |
+| Barracks, War Factory, Hangar, Harbor, Hospital, Research Lab, Supply Depot, Radar Array | Farm, Xenite Extractor, Gold Mine, Offshore Oil Rig | Wall, Gate, Ramp, Defense Turret, Cannon Turret, Missile Defense, Plasma Spire, Anti-Tank Mine, Naval Mine |
 
 Cities can't be built; you capture villages and grow them.
 
@@ -113,11 +115,12 @@ A switch in match setup (**on** by default; set it to *Off (classic)* for the or
   - **Collective**: units train 25% faster, +15% population cap, −5% credits.
   - **Junta**: +10% damage, half the war exhaustion, −4 stability, rivals like you less.
   - **Dominion**: cities +30% HP, grow 40% faster, +3 credits/s from the capital.
-- **Stability** (0–100, shown in the top bar): it drifts toward a target made of your government, taxes, treaties, war exhaustion, capital, empire size, Hospitals and Ascensions. Above 50 it boosts income and below 50 it cuts it. Below 25, outlying cities revolt and break away. Losing cities (above all your capital) shakes it. War exhaustion builds while you fight and lose units, and fades in peace.
+- **Stability** (0–100, shown in the top bar): it drifts toward a target made of your government, taxes, treaties, war exhaustion, capital, empire size, Hospitals and Ascensions. Above 50 it boosts income and below 50 it cuts it. **Victories** raise it: kills, destroyed buildings, captured cities (most of all capitals), beaten rivals and new puppets add a bonus that fades slowly. Losing cities (above all your capital) shakes it. War exhaustion builds while you fight and lose units, and fades in peace.
+- **City unrest**: every city (except your capital) has its own unrest bar, shown in the city panel, on the map label once it passes 30, and in the Nation window. Low national stability, recent conquest, being a former rival capital, distance from your capital and sieges push it up; troops nearby, a Hospital and high stability calm it. At 100 the city breaks away: it becomes a free village, or sometimes a **new nation** at war with you (taking nearby restless cities with it). The new nation gets a name from the usual faction list, troops and an AI.
 - **Taxes**: five levels from Very low (−20% credits, +8 stability) to Very high (+30% credits, −16 stability).
 - **Capital**: move it to another city (300 credits, 2-minute cooldown), or name a new one for 100 if yours fell. Cities also get a **Make capital** button. Domination Cores can't move.
 - **World market**: buy or sell xenite for credits. Every nation trades there, so prices rise and fall with supply and demand.
-- **Ascensions**: hit a goal to re-form your nation under a grander name with a permanent bonus. The goals are Commonwealth, Grand Union, Hegemony and Imperium, plus "United <continent>" on the World map.
+- **Ascensions**: hit a goal to re-form your nation for a permanent bonus (your nation keeps its name). The goals are Commonwealth, Grand Union, Hegemony and Imperium, plus "United <continent>" on the World map.
 - **Peace terms & puppets** (Diplomacy, while at war):
   - offer peace and give a city;
   - demand one of theirs;
@@ -152,6 +155,7 @@ Progress carries over between matches (saved in your browser). Nothing here chan
 | Mouse wheel | Zoom |
 | `[` `]`, PgUp/PgDn, Shift+middle-drag | Rotate the camera (`Backspace` resets) |
 | `Space` / `H` / `Tab` | Last alert / capital / select army |
+| `` ` `` then a letter / `Ctrl+A` | Select all of a kind / select all units |
 | `G` | Unload a selected transport |
 | `F2` / `F3` / `F10` / `P` | Research / Diplomacy / Menu / Pause |
 
