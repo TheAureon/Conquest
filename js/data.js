@@ -1,11 +1,11 @@
 'use strict';
 // Static game definitions: terrain, units, buildings, cities, technologies, AI difficulty.
 
-const T = { DEEP: 0, SHALLOW: 1, SAND: 2, GRASS: 3, FOREST: 4, HILL: 5, MOUNTAIN: 6, ROAD: 7, WASTE: 8 };
+const T = { DEEP: 0, SHALLOW: 1, SAND: 2, GRASS: 3, FOREST: 4, HILL: 5, MOUNTAIN: 6, ROAD: 7, WASTE: 8, FORD: 9 };
 
 const TERRAIN = [
   { key: 'deep', name: 'Deep Water', ground: 0, hover: 1.15, naval: 1, color: '#1b4a73', land: false },
-  { key: 'shallow', name: 'Shallows', ground: 0.55, hover: 1.15, naval: 0.85, color: '#2f72a0', land: false },
+  { key: 'shallow', name: 'Shallows', ground: 0, hover: 1.15, naval: 0.85, color: '#2f72a0', land: false },
   { key: 'sand', name: 'Sand', ground: 0.9, hover: 1, color: '#c6b37a', land: true },
   { key: 'grass', name: 'Grassland', ground: 1, hover: 1, color: '#4c7a3a', land: true },
   { key: 'forest', name: 'Forest', ground: 0.7, hover: 0.75, color: '#3b6431', land: true },
@@ -13,6 +13,8 @@ const TERRAIN = [
   { key: 'mountain', name: 'Mountains', ground: 0, hover: 0, color: '#6c665f', land: true },
   { key: 'road', name: 'Road', ground: 1.35, hover: 1.2, color: '#8a8272', land: true },
   { key: 'waste', name: 'Wasteland', ground: 1, hover: 1, color: '#6a5e4b', land: true },
+  // the only water ground units can wade through: a few crossings between land masses
+  { key: 'ford', name: 'Ford', ground: 0.55, hover: 1.15, naval: 0.85, color: '#5f9a9c', land: false },
 ];
 
 // Damage multipliers: weapon type -> armor class

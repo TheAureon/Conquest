@@ -171,25 +171,45 @@ class Game {
     return c;
   }
 
+  // Only cities, walls, gates and wall towers physically block units; other buildings can be walked over.
+  collides(b) { return !!(b.isCity || b.def.wall || b.wallTower); }
+  wallLike(b) { return !!(b.def.wall || b.wallTower); }
   markFootprint(b, on) {
+    const block = on && this.collides(b) ? 1 : 0;
     for (const i of b.tiles) {
-      this.blocked[i] = on ? 1 : 0;
+      if (on || this.bldAt[i] === b.id) this.blocked[i] = block;
       this.bldAt[i] = on ? b.id : 0;
     }
     if (b.cell >= 0) this.hexBld[b.cell] = on ? b.id : 0;
   }
 
+  // Turrets can be mounted on one of your finished wall segments: the wall becomes a wall tower.
+  wallUnder(pid, type, idx) {
+    const def = BUILDINGS[type];
+    if (!def || !def.weapon || def.wall || def.onWater || def.mine || idx < 0) return null;
+    const w = this.entities.get(this.hexBld[idx]);
+    return w && !w.dead && w.type === 'wall' && w.built && w.owner === pid ? w : null;
+  }
+
   placeBuilding(type, owner, col, row, built) {
     const def = BUILDINGS[type];
-    const maxHp = def.hp * (this.has(owner, 'fortify') ? 1.4 : 1);
+    let maxHp = def.hp * (this.has(owner, 'fortify') ? 1.4 : 1);
     const fp = this.hexFootprint(col, row);
+    const wall = this.wallUnder(owner, type, fp.idx);
+    if (wall) {
+      // the wall is absorbed into the tower (no explosion, no refund)
+      wall.dead = true; this.deadFlag = true;
+      this.markFootprint(wall, false);
+      maxHp += wall.maxHp * 0.5;
+    }
     const b = {
       id: this.nextId++, kind: 'building', type, def, owner, tx: fp.tx, ty: fp.ty, size: def.size, col, row, cell: fp.idx, tiles: fp.tiles,
       x: fp.x, y: fp.y, radius: TILE * HEX.size,
       hp: built ? maxHp : maxHp * 0.1, maxHp, built, progress: built ? 1 : 0, queue: [], rally: null,
       research: null, cd: 0, target: null, retargetT: 0, lastHit: -99, lastAttacker: -1, isCity: false,
-      turretAngle: 0, seen: false, seenOwner: owner,
+      turretAngle: 0, seen: false, seenOwner: owner, wallTower: !!wall,
     };
+    if (b.wallTower && !built) b.hp = maxHp * 0.5;
     if (!def.mine) this.markFootprint(b, true);
     this.zoneDirty = true;
     this.entities.set(b.id, b);
@@ -262,7 +282,9 @@ class Game {
   updateEconomy() {
     const ps = this.players;
     for (const p of ps) { p._c = 0; p._x = 0; p._pop = 0; p._cities = 0; p._power = 0; }
+    let walls = 0;
     for (const b of this.buildings) {
+      if (!b.dead && b.built && (b.def.wall || b.wallTower)) walls++;
       if (b.dead || b.owner < 0) continue;
       const p = ps[b.owner];
       if (b.isCity) {
@@ -296,6 +318,7 @@ class Game {
       p.stats.peakCities = Math.max(p.stats.peakCities, p.cities);
     }
     if (this.nat) this.nat.applyTribute();
+    this.wallCount = walls;
   }
 
   computeTerritory() {
@@ -455,6 +478,7 @@ class Game {
     const idx = this.cellIndex(col, row);
     if (idx < 0) return false;
     const tiles = this.cellTiles[idx];
+    if (tiles.length && this.wallUnder(pid, type, idx)) return true;
     if (!tiles.length || this.hexBld[idx]) return false;
     for (const i of tiles) {
       const t = TERRAIN[this.map.tiles[i]];
@@ -588,9 +612,15 @@ class Game {
   }
 
   // Train a unit at whichever of your buildings can make it and has the shortest queue.
-  cmdTrainAny(pid, type) {
+  // `prefer`: ids of the buildings the player has selected. If any of them can make the unit, it is
+  // trained there (the least busy of them) instead of at some other building.
+  cmdTrainAny(pid, type, prefer) {
     const def = UNITS[type];
     const ps = this.producersOf(pid, type);
+    if (prefer && prefer.length) {
+      const sel = ps.filter((b) => prefer.includes(b.id));
+      if (sel.length) { sel.sort((a, c) => a.queue.length - c.queue.length); return this.cmdTrain(pid, sel[0].id, type); }
+    }
     if (!ps.length) {
       const mine = this.buildings.filter((b) => !b.dead && b.owner === pid && (b.def.produces || []).includes(type));
       const name = def.producer === 'city' ? 'city' : BUILDINGS[def.producer].name;
@@ -764,7 +794,9 @@ class Game {
     const b = this.ent(bId);
     if (!b || b.dead || b.owner !== pid || b.isCity) return;
     if (!b.built) this.refund(pid, b.def.cost, 0.75);
+    const restore = b.wallTower && !b.built;
     this.kill(b, -1, null);
+    if (restore) { this.cleanup(); this.placeBuilding('wall', pid, b.col, b.row, true); }
   }
 
   // ------------------------------------------------------------------ paths & movement
@@ -828,7 +860,7 @@ class Game {
       if ((ntx !== this.tileOf(u.x) || nty !== this.tileOf(u.y)) && !this.path.passable(ntx, nty, u.def.move, u.owner)) {
         const wall = this.entities.get(this.bldAt[nty * this.W + ntx]);
         const w = u.def.weapon;
-        if (wall && wall.def.wall && this.hostile(u.owner, wall.owner) && w && w.ground && !w.navalOnly) {
+        if (wall && this.wallLike(wall) && this.hostile(u.owner, wall.owner) && w && w.ground && !w.navalOnly) {
           u.target = wall; u.breaching = true;   // shoot through enemy walls
         } else if (!u.pathPending) {
           u.stuckT += dt * 2;
@@ -939,6 +971,26 @@ class Game {
     return r * TILE;
   }
 
+  // Walls block direct fire: a ground shot can't pass a wall, gate or wall tower that doesn't belong to
+  // the shooter or its allies. Artillery shells arc over walls; aircraft and shots at aircraft fly over.
+  fireBlocker(s, t, w) {
+    if (!this.wallCount || s.air || (t.kind === 'unit' && t.air) || w.proj === 'shell') return null;
+    const dx = t.x - s.x, dy = t.y - s.y, n = Math.floor(Math.hypot(dx, dy) / (TILE * 0.4));
+    let last = -2;
+    const own = s.kind === 'building' ? s.cell : -3;
+    for (let k = 1; k < n; k++) {
+      const ci = this.cellOfPoint(s.x + dx * k / n, s.y + dy * k / n);
+      if (ci === last || ci < 0 || ci === own) continue;
+      last = ci;
+      const id = this.hexBld[ci];
+      if (!id) continue;
+      const b = this.entities.get(id);
+      if (!b || b.dead || b === t || !this.wallLike(b) || !b.built || this.allied(b.owner, s.owner)) continue;
+      return b;
+    }
+    return null;
+  }
+
   findTarget(s, w, radius) {
     const q = this._q2;
     this.hash.query(s.x, s.y, radius, q);
@@ -951,6 +1003,16 @@ class Game {
       if (d > radius) continue;
       if (w.minRange && d < w.minRange * TILE) continue;
       let score = d;
+      if (this.wallCount) {
+        const bl = this.fireBlocker(s, t, w);
+        if (bl) {
+          // can't see past the wall: aim at the wall itself if it's an enemy's
+          if (!this.hostile(s.owner, bl.owner) || bl.def.mine) continue;
+          const bd = this.edgeDist(s.x, s.y, bl) * 1.6 + 2;
+          if (bd < bs && bd <= radius) { bs = bd; best = bl; }
+          continue;
+        }
+      }
       if (t.kind === 'unit') { if (!t.def.weapon) score *= 1.4; }
       else if (t.isCity) score = score * 2.2 + (t.hp <= 0 ? 300 : 0);
       else score = score * (t.def.weapon ? 1.2 : 2.5);
@@ -1222,7 +1284,12 @@ class Game {
         if (!u.moving) u.angle = Util.turnTo(u.angle, ang, dt * 1.5);
       } else u.angle = Util.turnTo(u.angle, ang, dt * 8);
       const aimed = Math.abs(Util.angleDiff(u.def.turret ? u.tAngle : u.angle, ang)) < 0.35;
-      if (u.cd <= 0 && aimed) this.fire(u, t, w);
+      if (u.cd <= 0 && aimed) {
+        const bl = this.fireBlocker(u, t, w);
+        if (!bl) this.fire(u, t, w);
+        else if (this.hostile(u.owner, bl.owner)) u.target = bl;
+        else u.target = null;
+      }
     } else if (chase) {
       if (w.minRange && d < w.minRange * TILE) { u.target = null; return; }
       u.chasing = true;
@@ -1324,7 +1391,8 @@ class Game {
       if (b.target) {
         const ang = Math.atan2(b.target.y - b.y, b.target.x - b.x);
         b.turretAngle = Util.turnTo(b.turretAngle, ang, dt * 5);
-        if (b.cd <= 0) {
+        if (b.cd <= 0 && this.fireBlocker(b, b.target, w)) { b.target = null; b.retargetT = 0.6; }
+        else if (b.cd <= 0) {
           if (b.isCity) { const cw = Object.assign({}, w, { dmg: w.dmg + b.level * 3 }); this.fire(b, b.target, cw); }
           else this.fire(b, b.target, w);
         }

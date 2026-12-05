@@ -79,7 +79,7 @@ const MapGen = (() => {
         for (let x = Math.floor(c - 4); x <= Math.ceil(c + 4); x++) set(m, x, y, Math.abs(x - c) <= 2 ? T.DEEP : T.SHALLOW);
       }
     }
-    for (const fy of [9, 40, 71]) rect(m, 30, fy - 1, 68, 3, T.SHALLOW, (t) => t === T.DEEP);
+    for (const fy of [9, 40, 71]) rect(m, 30, fy - 1, 68, 3, T.FORD, (t) => t === T.DEEP || t === T.SHALLOW);
     for (const by of [24, 56]) { line(m, 33, by, 47, by, 3, T.ROAD); line(m, 80, by, 94, by, 3, T.ROAD); }
     circle(m, 58, 40, 2.5, T.MOUNTAIN); circle(m, 70, 40, 2.5, T.MOUNTAIN);
     circle(m, 64, 18, 3, T.HILL); circle(m, 64, 62, 3, T.HILL);
@@ -131,7 +131,7 @@ const MapGen = (() => {
       sm.push(polar(C, C, 52, -90 + 22.5 + k * 45));
       mid.push(polar(C, C, 27, -90 + 22.5 + k * 45));
     }
-    const ford = (a, b) => line(m, a[0], a[1], b[0], b[1], 3, T.SHALLOW, (t) => t === T.DEEP);
+    const ford = (a, b) => line(m, a[0], a[1], b[0], b[1], 3, T.FORD, (t) => t === T.DEEP || t === T.SHALLOW);
     for (let k = 0; k < 8; k++) {
       ford(sp[k], sm[k]); ford(sm[k], sp[(k + 1) % 8]); ford(sm[k], mid[k]); ford(mid[k], [C, C]);
     }
@@ -235,14 +235,13 @@ const MapGen = (() => {
     line(m, 108, 12, 108, 30, 1.6, T.HILL, isLand);
     line(m, 86, 30, 100, 30, 1.4, T.HILL, isLand);
     // straits and land bridges so every continent can be reached on foot (fords) as well as by sea
-    const ford = (pts) => { for (let k = 0; k + 1 < pts.length; k++) line(m, pts[k][0], pts[k][1], pts[k + 1][0], pts[k + 1][1], 3, T.SHALLOW, (t) => t === T.DEEP); };
+    const ford = (pts) => { for (let k = 0; k + 1 < pts.length; k++) line(m, pts[k][0], pts[k][1], pts[k + 1][0], pts[k + 1][1], 3, T.FORD, (t) => t === T.DEEP || t === T.SHALLOW); };
     ford([[44, 17], [56, 10], [64, 9], [72, 12], [77, 20]]);          // north Atlantic island chain
     ford([[50, 51], [54, 55]]);                                       // isthmus
     ford([[80, 34], [82, 41]]);                                       // strait to Africa
     ford([[103, 44], [110, 40]]);                                     // land bridge to Asia
     ford([[136, 50], [136, 60], [140, 68]]);                          // island chain to Oceania
     ford([[143, 28], [151, 30]]);                                     // eastern isles
-    ford([[64, 60], [82, 52]]);                                       // mid-Atlantic ridge
     // spawn order keeps any player count spread out
     m.spawns = [[28, 26], [134, 30], [92, 22], [57, 66], [96, 58], [141, 76], [114, 18], [40, 37]];
     const rng = Util.rng(64);
@@ -291,30 +290,82 @@ const MapGen = (() => {
       m.spawns.push([Math.round(Util.clamp(C + Math.cos(a) * r, 7, size - 7)), Math.round(Util.clamp(C + Math.sin(a) * r, 7, size - 7))]);
     }
 
-    const n1 = Util.valueNoise(seed + 1), n2 = Util.valueNoise(seed + 2), n3 = Util.valueNoise(seed + 3);
+    // Each style has its own recipe. Domain warping bends the noise so coasts and ridges look natural.
+    const n1 = Util.valueNoise(seed + 1), n2 = Util.valueNoise(seed + 2), n3 = Util.valueNoise(seed + 3), n4 = Util.valueNoise(seed + 4), nw = Util.valueNoise(seed + 5);
+    const S = size;
+    const warp = (x, y, k) => [x + (Util.fbm(nw, x / 26, y / 26, 3) - 0.5) * k, y + (Util.fbm(nw, x / 26 + 37, y / 26 + 91, 3) - 0.5) * k];
+    const ridge = (x, y, sc) => 1 - Math.abs(2 * Util.fbm(n3, x / sc, y / sc, 4) - 1);
+    const edgeD = (x, y) => Math.min(x, y, S - 1 - x, S - 1 - y) / (S / 2); // 0 at the border, 1 in the middle
+    const landBy = (moist) => (moist > 0.6 ? T.FOREST : moist < 0.31 ? T.WASTE : T.GRASS);
+    // islands: a home island for every nation plus scattered isles of all sizes
+    const isles = [];
+    if (style === 'islands') {
+      m.spawnLinksOnly = true;
+      for (const [sx, sy] of m.spawns) isles.push([sx, sy, S * 0.1 + rng.range(1, 3)]);
+      const want = Math.round(S / 8);
+      for (let tries = 0; isles.length < m.spawns.length + want && tries < 800; tries++) {
+        const r = rng.range(2.5, S * 0.07), x = rng.range(r + 3, S - r - 3), y = rng.range(r + 3, S - r - 3);
+        if (isles.some(([a, b, rr]) => Math.hypot(a - x, b - y) < rr + r + 4)) continue;
+        isles.push([x, y, r]);
+      }
+    }
     for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
-      let e = Util.fbm(n1, x / 20, y / 20, 5);
-      e = (e - 0.5) * 1.9 + 0.5;
-      const dC = Math.hypot(x - C, y - C) / (size / 2);
-      if (style === 'lakes') e += 0.07;
-      if (style === 'continents') e += 0.1 - Math.max(0, dC - 0.78) * 1.0;
-      if (style === 'islands') e -= 0.13;
-      if (style === 'highlands') e += 0.06;
       let minSp = 1e9;
       for (const [sx, sy] of m.spawns) minSp = Math.min(minSp, Math.hypot(x - sx, y - sy));
-      if (minSp < 11) e = Math.max(e, 0.42 + 0.2 * (1 - minSp / 11));
-      if (minSp < 11 && e > 0.66) e = 0.6;
-      const moist = Util.fbm(n2, x / 13, y / 13, 3);
+      const moist = Util.fbm(n2, x / 14, y / 14, 3);
       let t;
-      if (e < 0.29) t = T.DEEP;
-      else if (e < 0.35) t = T.SHALLOW;
-      else if (e < 0.38) t = T.SAND;
-      else if (e < 0.7) t = moist > 0.6 ? T.FOREST : moist < 0.33 ? T.WASTE : T.GRASS;
-      else if (e < 0.78) t = T.HILL;
-      else t = T.MOUNTAIN;
-      if (style === 'highlands' && e > 0.4 && minSp > 9) {
-        const ridge = 1 - Math.abs(2 * Util.fbm(n3, x / 15, y / 15, 4) - 1);
-        if (ridge > 0.9) t = T.MOUNTAIN; else if (ridge > 0.84 && t !== T.MOUNTAIN) t = T.HILL;
+      if (style === 'continents') {
+        // a few large land masses in an open ocean, with mountain chains and rivers
+        const [wx, wy] = warp(x, y, 22);
+        let e = (Util.fbm(n1, wx / 36, wy / 36, 5) - 0.5) * 2.1 + 0.56;
+        e -= Math.max(0, 0.4 - edgeD(x, y)) * 1.6;
+        if (minSp < 12) e = Math.max(e, 0.5 + 0.16 * (1 - minSp / 12));
+        if (e < 0.3) t = T.DEEP;
+        else if (e < 0.36) t = T.SHALLOW;
+        else if (e < 0.39) t = T.SAND;
+        else {
+          t = landBy(moist);
+          const rg = ridge(wx, wy, 28);
+          if (minSp > 8 && e > 0.52 && rg > 0.93) t = T.MOUNTAIN;
+          else if (minSp > 6 && e > 0.47 && rg > 0.85) t = T.HILL;
+          if (minSp > 8 && e > 0.42 && e < 0.8 && Math.abs(Util.fbm(n4, wx / 32, wy / 32, 3) - 0.5) < 0.011) t = T.SHALLOW; // rivers
+        }
+      } else if (style === 'lakes') {
+        // rolling land all the way to the edges, dotted with lakes and lush shores
+        const [wx, wy] = warp(x, y, 14);
+        const lk = Util.fbm(n4, wx / 13, wy / 13, 4);
+        if (minSp > 9 && lk > 0.69) t = T.DEEP;
+        else if (minSp > 8 && lk > 0.64) t = T.SHALLOW;
+        else if (minSp > 8 && lk > 0.62) t = T.SAND;
+        else {
+          t = landBy(moist + Math.max(0, lk - 0.45) * 0.9);
+          if (minSp > 7 && ridge(wx, wy, 20) > 0.94 && lk < 0.5) t = T.HILL;
+        }
+      } else if (style === 'highlands') {
+        // ridges of peaks split the land into valleys joined by passes; a few mountain tarns
+        const [wx, wy] = warp(x, y, 16);
+        const rg = ridge(wx, wy, 19), hi = Util.fbm(n1, wx / 24, wy / 24, 4);
+        t = moist > 0.56 ? T.FOREST : T.GRASS;
+        if (hi > 0.56) t = moist < 0.4 ? T.WASTE : T.HILL;
+        if (minSp > 8 && rg > 0.965) t = T.MOUNTAIN;
+        else if (minSp > 6 && rg > 0.925) t = T.HILL;
+        if (minSp > 8 && hi > 0.7 && rg > 0.8) t = T.MOUNTAIN;
+        if (minSp > 10 && rg < 0.75 && Util.fbm(n4, x / 11, y / 11, 3) > 0.74) t = T.SHALLOW;
+        if (edgeD(x, y) < 0.035 && minSp > 8) t = T.MOUNTAIN;
+      } else {
+        // islands: archipelago in a deep sea, beaches, jungle and volcanic peaks
+        const [wx, wy] = warp(x, y, 9);
+        let e = -1;
+        for (const [ix, iy, r] of isles) e = Math.max(e, 1 - Math.hypot(wx - ix, wy - iy) / r);
+        e += (Util.fbm(n1, x / 7, y / 7, 3) - 0.5) * 0.4;
+        if (minSp < S * 0.08) e = Math.max(e, 0.35);
+        if (e < -0.25) t = T.DEEP;
+        else if (e < 0) t = T.SHALLOW;
+        else if (e < 0.12) t = T.SAND;
+        else {
+          t = moist > 0.5 ? T.FOREST : T.GRASS;
+          if (e > 0.62 && minSp > 6) t = e > 0.8 && minSp > 8 ? T.MOUNTAIN : T.HILL;
+        }
       }
       m.tiles[y * size + x] = t;
     }
@@ -361,7 +412,7 @@ const MapGen = (() => {
       const d = Math.hypot(x + 0.5 - cx, y + 0.5 - cy);
       if (d > r + 0.3) continue;
       const t = get(m, x, y);
-      if (t === T.MOUNTAIN || t === T.DEEP || t === T.FOREST || t === T.HILL || (t === T.SHALLOW && d < r - 0.5)) set(m, x, y, T.GRASS);
+      if (t === T.MOUNTAIN || t === T.DEEP || t === T.FOREST || t === T.HILL || ((t === T.SHALLOW || t === T.FORD) && d < r - 0.5)) set(m, x, y, T.GRASS);
     }
     for (let y = cy - 1; y <= cy; y++) for (let x = cx - 1; x <= cx; x++) set(m, x, y, T.GRASS);
   }
@@ -410,14 +461,14 @@ const MapGen = (() => {
 
   // Every hexagon gets one terrain type: the most common one among its tiles.
   function hexify(m) {
-    const cnt = new Uint16Array(9);
+    const cnt = new Uint16Array(TERRAIN.length);
     for (let idx = 0; idx < m.cellTiles.length; idx++) {
       const ts = m.cellTiles[idx];
       if (!ts.length) continue;
       cnt.fill(0);
       for (const i of ts) cnt[m.tiles[i]]++;
       let best = 0;
-      for (let t = 1; t < 9; t++) if (cnt[t] > cnt[best]) best = t;
+      for (let t = 1; t < TERRAIN.length; t++) if (cnt[t] > cnt[best]) best = t;
       for (const i of ts) m.tiles[i] = best;
     }
   }
@@ -442,7 +493,7 @@ const MapGen = (() => {
           const nx = x + dx, ny = y + dy;
           if (nx < 1 || ny < 1 || nx >= W - 1 || ny >= H - 1) continue;
           const ni = ny * W + nx, t = m.tiles[ni];
-          const c = TERRAIN[t].ground > 0 ? 1 : t === T.DEEP ? 3 : 5;
+          const c = TERRAIN[t].ground > 0 ? 1 : t === T.SHALLOW ? 2.5 : t === T.DEEP ? 3.5 : 5;
           const nd = dist[cur] + c;
           if (nd < dist[ni]) { dist[ni] = nd; from[ni] = cur; heap.push(ni, nd); }
         }
@@ -450,7 +501,7 @@ const MapGen = (() => {
       if (goal < 0) return;
       for (let cur = goal; cur >= 0; cur = from[cur]) {
         const idx = m.cellOf[cur], t = cellType(m, idx);
-        if (t === T.DEEP) setCell(m, idx, T.SHALLOW);
+        if (t === T.DEEP || t === T.SHALLOW) setCell(m, idx, T.FORD);
         else if (t === T.MOUNTAIN) setCell(m, idx, T.HILL);
       }
     }
@@ -533,7 +584,9 @@ const MapGen = (() => {
       snapped.push([Math.min(m.w - 1, Math.floor(hx)), Math.min(m.h - 1, Math.floor(hy)), kind]);
     }
     m.deposits = snapped;
-    const pts = [...m.spawns, ...m.villages, ...m.deposits].map(([x, y]) => [Math.min(m.w - 1, Math.floor(x)), Math.min(m.h - 1, Math.floor(y))]);
+    // island maps only guarantee a walking route between the home islands; the small isles need boats,
+    // hover units, aircraft or transports (keeps the number of fords low)
+    const pts = (m.spawnLinksOnly ? m.spawns : [...m.spawns, ...m.villages, ...m.deposits]).map(([x, y]) => [Math.min(m.w - 1, Math.floor(x)), Math.min(m.h - 1, Math.floor(y))]);
     ensureConnectivity(m, pts);
     // offshore oil deposits: water tiles near a coast
     const isWater = (x, y) => { const t = get(m, x, y); return t === T.DEEP || t === T.SHALLOW; };

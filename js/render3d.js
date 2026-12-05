@@ -18,6 +18,8 @@ vec4 hexOwner(vec2 c) { return texture2D(uHexTex, (c + 0.5) / uHexDims); }
 
 const TERRAIN_H = [-0.9, -0.35, 0.02, 0.08, 0.1, 0.45, 1.7, 0.05, 0.06];
 
+const WALL_TOP = 0.66; // height of a wall segment (wall towers sit on top)
+
 class Renderer {
   constructor(canvas, minimap, overlay) {
     this.canvas = canvas;
@@ -296,7 +298,7 @@ class Renderer {
   // Hex terrain: every hexagon is a flat-topped prism whose height and colour come from its terrain type.
   buildHeights() {
     const g = this.game, m = g.map, cols = g.hexCols, rows = g.hexRows;
-    const H = { [T.DEEP]: -0.55, [T.SHALLOW]: -0.28, [T.SAND]: 0.02, [T.GRASS]: 0.06, [T.FOREST]: 0.08, [T.HILL]: 0.3, [T.MOUNTAIN]: 0.55, [T.ROAD]: 0.04, [T.WASTE]: 0.05 };
+    const H = { [T.DEEP]: -0.55, [T.SHALLOW]: -0.28, [T.SAND]: 0.02, [T.GRASS]: 0.06, [T.FOREST]: 0.08, [T.HILL]: 0.3, [T.MOUNTAIN]: 0.55, [T.ROAD]: 0.04, [T.WASTE]: 0.05, [T.FORD]: -0.17 };
     this.hexH = new Float32Array(cols * rows).fill(-0.6);
     this.hexT = new Int8Array(cols * rows).fill(-1);
     for (let idx = 0; idx < cols * rows; idx++) {
@@ -324,7 +326,7 @@ class Renderer {
     const tcol = TERRAIN.map((t) => new THREE.Color(t.color));
     tcol[T.FOREST] = new THREE.Color('#3e6a32');
     tcol[T.MOUNTAIN] = new THREE.Color('#6f6860');
-    tcol[T.DEEP] = new THREE.Color('#2a4f6a'); tcol[T.SHALLOW] = new THREE.Color('#4f8a8a');
+    tcol[T.DEEP] = new THREE.Color('#2a4f6a'); tcol[T.SHALLOW] = new THREE.Color('#4f8a8a'); tcol[T.FORD] = new THREE.Color('#a89a6e');
     const corners = [];
     for (let k = 0; k < 6; k++) { const a = (60 * k - 30) * Math.PI / 180; corners.push([Math.cos(a) * S, Math.sin(a) * S]); }
     const c0 = new THREE.Color(), cs = new THREE.Color();
@@ -581,7 +583,7 @@ class Renderer {
       const cap = e.capital && owner === e.owner;
       return { key: `c|${color}|${level}|${cap ? 1 : 0}|${skin}`, build: sk(() => Models.cityModel(color, level, cap, owner < 0)) };
     }
-    return { key: 'b|' + e.type + '|' + color + '|' + skin, build: sk(() => Models.buildingModel(e.type, color, e.size)) };
+    return { key: 'b|' + e.type + '|' + color + '|' + skin + (e.wallTower ? '|wt' : ''), build: sk(() => Models.buildingModel(e.type, color, e.size)) };
   }
 
   syncEntities(t, ui) {
@@ -627,7 +629,14 @@ class Renderer {
       let r = this.ents.get(b.id);
       if (!r || r.key !== mk.key) r = this.replaceEnt(b.id, mk, true);
       const gr = r.group;
-      if (!r.placed) { gr.position.set(x, b.def.onWater ? -0.12 : this.groundAt(x, z), z); r.placed = true; }
+      if (b.wallTower && !r.wallChild) {
+        // a turret mounted on a wall: the wall segment stays underneath
+        const wk = this.entityModel({ kind: 'building', type: 'wall', def: BUILDINGS.wall, size: 1 }, owner, 0);
+        const wg = this.makeGroup(this.getModel(wk.key, wk.build), true).group;
+        gr.add(wg); r.wallChild = wg;
+      }
+      if (!r.placed) { gr.position.set(x, (b.def.onWater ? -0.12 : this.groundAt(x, z)) + (b.wallTower ? WALL_TOP : 0), z); r.placed = true; }
+      if (b.def.gate) gr.rotation.y = this.gateAngle(b);
       if (b.burning && vis && Math.random() < 0.5 && this.particles.length < 4500) {
         const fx = x + (Math.random() - 0.5) * b.size * 0.7, fz = z + (Math.random() - 0.5) * b.size * 0.7, fy = gr.position.y + 0.4 + Math.random() * 0.3;
         this.particles.push({ x: fx, y: fy, z: fz, vx: 0, vy: 0.6 + Math.random() * 0.5, vz: 0, life: 0.6, max: 0.6, size: 0.25 + Math.random() * 0.2, c: Math.random() < 0.5 ? [1, 0.45, 0.1] : [1, 0.75, 0.2], glow: true, grow: -0.5 });
@@ -639,6 +648,7 @@ class Renderer {
         gr.traverse((o) => { if (o.isMesh && o.material === (built ? this.matBuild : this.matBody)) o.material = built ? this.matBody : this.matBuild; });
       }
       gr.scale.y = built ? 1 : Math.max(0.06, b.progress);
+      if (r.wallChild) { r.wallChild.scale.y = 1 / gr.scale.y; r.wallChild.position.y = -WALL_TOP / gr.scale.y; }
       if (r.parts.turret) r.parts.turret.rotation.y = -(b.turretAngle || 0);
       if (r.parts.spin) r.parts.spin.rotation.y = t * (b.type === 'lab' ? (b.research ? 1.6 : 0.3) : 1.2);
     }
@@ -653,7 +663,7 @@ class Renderer {
         const d = im.userData;
         let changed = false;
         for (let i = 0; i < d.tiles.length; i++) {
-          const hide = g.blocked[d.tiles[i]] ? 1 : 0;
+          const hide = g.bldAt[d.tiles[i]] ? 1 : 0;
           if (hide !== d.hidden[i]) { d.hidden[i] = hide; im.setMatrixAt(i, hide ? zero : d.mats[i]); changed = true; }
         }
         if (changed) im.instanceMatrix.needsUpdate = true;
@@ -686,6 +696,25 @@ class Renderer {
       } else ring(e.x / TILE, this.groundAt(e.x / TILE, e.y / TILE), e.y / TILE, HEX.size * 1.08, enemy);
     }
     for (; k < this.selPool.length; k++) this.selPool[k].visible = false;
+  }
+
+  // Gates turn so their posts line up with the wall segments next to them.
+  gateAngle(b) {
+    const g = this.game, dirs = [];
+    for (const [c, rw] of HEX.neighbors(b.col, b.row)) {
+      const i = g.cellIndex(c, rw);
+      if (i < 0) continue;
+      const n = g.entities.get(g.hexBld[i]);
+      if (!n || n.dead || !(n.def.wall || n.wallTower) || n.owner !== b.owner) continue;
+      const [nx, nz] = HEX.center(c, rw), [bx, bz] = HEX.center(b.col, b.row);
+      dirs.push(Math.atan2(nx - bx, nz - bz));
+    }
+    if (!dirs.length) return b.gateRot || 0;
+    // prefer two neighbours on opposite sides (a straight run of wall)
+    let a = dirs[0];
+    outer: for (const d1 of dirs) for (const d2 of dirs) if (Math.abs(Math.abs(Util.angleDiff(d1, d2)) - Math.PI) < 0.2) { a = d1; break outer; }
+    b.gateRot = a;
+    return a;
   }
 
   replaceEnt(id, mk, building) {
@@ -1183,17 +1212,27 @@ class Renderer {
       if (d < rad && d < bd) { bd = d; best = u; }
     }
     if (best) return best;
-    const w = this.screenToWorld(sx, sy);
+    // Buildings: a hit is the footprint under the cursor OR the building's projected body (tall
+    // buildings cover the ground behind them). The one nearest the camera wins, so hovering the top of
+    // your own factory never reports whatever stands on the ground behind it.
+    const w = this.screenToWorld(sx, sy), cp = this.camera.position;
+    let bb = null, bdep = Infinity;
     for (const b of g.buildings) {
       if (b.dead || !this.ents.has(b.id)) continue;
-      if (Math.hypot(w.x - b.x, w.y - b.y) < TILE * HEX.size * 0.95) return b;
+      const x = b.x / TILE, z = b.y / TILE, gy = this.groundAt(x, z);
+      let hit = Math.hypot(w.x - b.x, w.y - b.y) < TILE * HEX.size * 0.9;
+      if (!hit && !b.def.mine && !b.def.wall) {
+        const mid = gy + (b.isCity ? 0.55 : 0.4);
+        const p = this.project(x, mid, z);
+        if (p.behind) continue;
+        const pr = this.project(x + HEX.size * 0.7, mid, z);
+        hit = Math.hypot(p.x - sx, p.y - sy) < Math.max(12, Math.hypot(pr.x - p.x, pr.y - p.y));
+      }
+      if (!hit) continue;
+      const dep = Math.hypot(cp.x - x, cp.y - gy, cp.z - z);
+      if (dep < bdep) { bdep = dep; bb = b; }
     }
-    // tall buildings: test projected center
-    for (const b of g.buildings) {
-      if (b.dead || !this.ents.has(b.id)) continue;
-      const p = this.worldToScreen(b.x, b.y, 0.6);
-      if (Math.hypot(p.x - sx, p.y - sy) < 16 + 8 * this.zoom) return b;
-    }
+    if (bb) return bb;
     return null;
   }
 

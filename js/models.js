@@ -431,6 +431,9 @@ const Models = (() => {
         break;
       }
       case 'gate':
+        // wall stubs out to the hex edges so the gate joins the walls on either side (it auto-rotates)
+        body.box(0.9, 0.62, 0.66, '#8b8f94', 0, 0.31, 0.79).box(0.9, 0.62, 0.66, '#8b8f94', 0, 0.31, -0.79);
+        body.box(0.92, 0.08, 0.68, sh(c, -0.1), 0, 0.5, 0.79).box(0.92, 0.08, 0.68, sh(c, -0.1), 0, 0.5, -0.79);
         body.box(0.24, 0.85, 0.24, '#8b8f94', 0, 0.42, 0.38).box(0.24, 0.85, 0.24, '#8b8f94', 0, 0.42, -0.38);
         body.box(0.3, 0.12, 1.0, sh(c, -0.1), 0, 0.85, 0);
         body.box(0.08, 0.5, 0.5, c, 0, 0.3, 0);

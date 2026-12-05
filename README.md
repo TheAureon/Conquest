@@ -35,7 +35,7 @@ Open `index.html` in a modern browser with WebGL. There's no build step, no inst
   - Pick a building from the build bar (bottom right) and click where it goes. Your nearest free Engineer walks over and builds it (Builder Boats for things on water). Idle Engineers automatically pick up unfinished sites, and more Engineers build faster.
   - Outside Territory mode you can build anywhere near your cities and buildings; that area lights up while you place.
   - In Territory mode you build inside your hexagon borders.
-- **Training**: click a unit in the build bar and it's trained at your least-busy building that makes it.
+- **Training**: click a unit in the build bar and it's trained at the building you have selected (the least busy one if you selected several). With no producer selected, it goes to your least-busy building that makes it.
 - **Commanding**: select units (drag a box), then **left-click** the ground to move or an enemy to attack. Units fight anything they meet on the way. Right-click works too.
 - **Economy**:
   - **Credits** come from cities, Farms, Gold Mines (on gold deposits) and trade with your treaty partners.
@@ -44,6 +44,10 @@ Open `index.html` in a modern browser with WebGL. There's no build step, no inst
   - Engineers drag to build lines of walls.
   - Gates let only you and your allies through.
   - Enemies shoot their way through walls that block their path.
+  - Walls block direct fire: units and turrets can't shoot through an enemy wall, so they hit the wall first. Artillery shells and aircraft fire over them.
+  - You can build turrets and other defenses on top of your own walls. The wall becomes a wall tower that keeps blocking like a wall.
+  - Gates turn automatically to line up with the walls next to them.
+- **Collision**: only cities, walls, gates and wall towers block movement. Units walk around and between every other building.
 - **Fire**: buildings below half health catch fire and keep burning until an Engineer repairs them.
 - **Mines**: Anti-Tank Mines and Naval Mines are invisible to enemies and explode under enemy vehicles or ships.
 - **Healing**: Medics heal nearby infantry, and Hospitals heal every unit around them.
@@ -87,11 +91,17 @@ There are six handmade maps, plus a procedural generator with four sizes (80–1
 | Crossroads | 4 | Four quadrants split by rivers, joined by bridges |
 | Twin Rivers | 6 | Two meandering rivers around a rich central valley |
 | The Ring | 8 | A mountain fortress whose central crater holds rich deposits |
-| Archipelago | 8 | Islands linked by shallow fords; hover tanks and aircraft dominate |
+| Archipelago | 8 | Islands linked by a few walkable fords; hover tanks and aircraft dominate |
 | Highlands | 6 | Six valleys walled by mountain ridges with narrow passes |
 | World | 8 | A stylised Earth: seven continents linked by straits and island chains |
 
-The procedural terrain styles are Continents, Lakes, Highlands and Islands.
+The procedural terrain styles:
+- **Continents**: large landmasses with mountain chains and rivers, ringed by ocean.
+- **Lakes**: one big landmass dotted with inland lakes and lush shores.
+- **Highlands**: ridges, plateaus and hills cut by passes, with a few mountain tarns.
+- **Islands**: a home isle per player plus scattered isles in deep sea. Some isles need boats, hover units, aircraft or transports.
+
+Shallow water is no longer walkable. Ground units only cross water at the few sandy **fords**, which appear only where land would otherwise be cut off. Harbors and other water buildings still go on shallow water as before.
 
 ## Nation rules
 

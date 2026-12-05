@@ -181,4 +181,45 @@ const W8 = new Game({ mode: 'conquest', map: { kind: 'preset', id: 'world' }, se
 ok(W8.nat.regions.length >= 5, 'world map has regional ascensions: ' + W8.nat.regions.map((r) => r.name).join(', '));
 run(W8, 120);
 ok(W8.players.every((p) => p.alive && p.nat.stab >= 0 && p.nat.stab <= 100), 'world map with 8 AIs runs under nation rules');
+
+// ---------------------------------------------------------------- training, collision, walls, water
+let G = mk('conquest'); G.ais = [null, null];
+const gc = G.ent(G.players[0].capitalId);
+const spots = []; for (let r = 2; r < 6 && spots.length < 4; r++) for (const [c, rw] of HEX.ring(gc.col, gc.row, r)) if (G.canPlace(0, 'barracks', c, rw) && spots.length < 4) spots.push([c, rw]);
+const bA = G.placeBuilding('barracks', 0, spots[0][0], spots[0][1], true), bB = G.placeBuilding('barracks', 0, spots[1][0], spots[1][1], true);
+G.cmdTrain(0, bB.id, 'rifleman'); // make B the busier one
+G.cmdTrainAny(0, 'rifleman', [bB.id]);
+ok(bB.queue.length === 2 && bA.queue.length === 0, 'unit trained at the selected barracks, not the least busy one');
+G.cmdTrainAny(0, 'rifleman', []);
+ok(bA.queue.length === 1, 'with nothing selected the least busy barracks is used');
+ok(!G.blocked[bA.tiles[0]] && G.blocked[gc.tiles[0]], 'barracks has no collision; cities do');
+// walls block enemy fire; own walls don't
+const sh = G.spawnUnit('rifleman', 1, bA.x - TILE * 4.4, bA.y), tg = G.spawnUnit('rifleman', 0, bA.x + TILE * 0.0, bA.y);
+const [wc, wr] = HEX.cell((sh.x + tg.x) / 2 / TILE, sh.y / TILE);
+const wl = G.placeBuilding('wall', 0, wc, wr, true); G.updateEconomy();
+ok(G.collides(wl) && G.blocked[wl.tiles[0]], 'walls have collision');
+const blk = G.fireBlocker(sh, tg, sh.def.weapon);
+ok(blk === wl, 'an enemy wall blocks the line of fire');
+const sh2 = G.spawnUnit('rifleman', 0, sh.x, sh.y);
+const tg2 = G.spawnUnit('rifleman', 1, tg.x, tg.y + 2);
+ok(!G.fireBlocker(sh2, tg2, sh2.def.weapon), 'your own wall does not block your shots');
+ok(G.findTarget(sh, sh.def.weapon, TILE * 8) !== tg, 'enemy behind a wall is not targeted through it');
+ok(!G.fireBlocker(sh, tg, UNITS.artillery.weapon), 'artillery shells arc over walls');
+// wall tower
+ok(G.canPlace(0, 'turret', wc, wr) && !G.canPlace(1, 'turret', wc, wr) && !G.canPlace(0, 'barracks', wc, wr), 'turrets (only) can be mounted on your own wall');
+const twr = G.placeBuilding('turret', 0, wc, wr, false); G.cleanup();
+ok(twr.wallTower && wl.dead && G.blocked[twr.tiles[0]] && G.hexBld[twr.cell] === twr.id, 'the wall became a wall tower that still blocks');
+G.cmdDemolish(0, twr.id); G.cleanup();
+const back = G.ent(G.hexBld[twr.cell]);
+ok(back && back.type === 'wall' && back.built, 'cancelling an unfinished wall tower puts the wall back');
+// water
+ok(TERRAIN[T.SHALLOW].ground === 0 && TERRAIN[T.FORD].ground > 0 && !TERRAIN[T.FORD].land, 'shallow water is not walkable; fords are (and count as water for harbors)');
+for (const style of ['continents', 'lakes', 'highlands', 'islands']) {
+  const gm = new Game({ mode: 'conquest', map: { kind: 'random', size: 'medium', style, villages: 'normal' }, seed: 21, players: Array.from({ length: 4 }, (_, i) => ({ name: 'S' + i, color: PLAYER_COLORS[i], type: 'ai', difficulty: 'normal' })), startRes: 'normal', dipStart: 'neutral', alliances: true, peaceTime: 0 });
+  const tl = gm.map.tiles, cnt = new Array(TERRAIN.length).fill(0); for (const t of tl) cnt[t]++;
+  const c0 = gm.ent(gm.players[0].capitalId), reach = gm.players.slice(1).every((p) => { const c = gm.ent(p.capitalId); return !!gm.path.find(Math.floor(c0.x / TILE), Math.floor(c0.y / TILE) + 2, Math.floor(c.x / TILE), Math.floor(c.y / TILE) + 2, 'ground'); });
+  const water = (cnt[T.DEEP] + cnt[T.SHALLOW] + cnt[T.FORD]) / tl.length, mtn = cnt[T.MOUNTAIN] / tl.length, hill = cnt[T.HILL] / tl.length;
+  const fit = style === 'islands' ? water > 0.55 : style === 'continents' ? water > 0.25 && water < 0.6 : style === 'lakes' ? water > 0.08 && water < 0.35 : (mtn + hill) > 0.25 && water < 0.06;
+  ok(reach && fit && cnt[T.FORD] / tl.length < 0.02, style + ': capitals reachable on foot, ' + Math.round(water * 100) + '% water, ' + Math.round((mtn + hill) * 100) + '% hills/mountains, ' + cnt[T.FORD] + ' ford tiles');
+}
 `, ctx);

@@ -50,7 +50,7 @@ for (let i = 0; i < ${mins} * 60 * 30; i++) {
       if (seenCell.has(b.cell)) flag('dupcell', 'two buildings on one hex ' + b.type + '/' + seenCell.get(b.cell));
       seenCell.set(b.cell, b.type);
       if (g.hexBld[b.cell] !== b.id) flag('hexbld', 'hexBld out of sync ' + b.type);
-      for (const t of b.tiles) if (!g.blocked[t]) flag('unblocked', 'building tile not blocked ' + b.type);
+      for (const t of b.tiles) if (g.collides(b) && !g.blocked[t]) flag('unblocked', 'building tile not blocked ' + b.type);
     }
     if (b.hp > b.maxHp + 0.01) flag('hpover', 'hp above max ' + b.type);
     if (!isFinite(b.hp)) flag('bnan', 'NaN hp building ' + b.type);

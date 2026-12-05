@@ -616,7 +616,9 @@ const UI = (() => {
     const e = inp.hover;
     if (!e || inp.m.down || inp.mode || !inp.m.inside || UI.isModalOpen()) { el.classList.add('hidden'); return; }
     const me = g.humanId;
-    const owner = e.owner;
+    // in fog, show what the player last saw there, not what is there now
+    const fogged = e.kind === 'building' && !g.isVisibleTo(e) && e.owner !== me;
+    const owner = fogged ? e.seenOwner : e.owner;
     const p = owner >= 0 ? g.players[owner] : null;
     const rel = owner >= 0 && me >= 0 ? g.dip.get(me, owner) : null;
     let title = e.isCity ? e.name + (e.capital ? ' ★' : '') : e.def.name;
@@ -637,7 +639,8 @@ const UI = (() => {
       else hint = 'Attacking them will declare war.';
     }
     const hp = Math.round(e.hp / e.maxHp * 100);
-    el.innerHTML = `<b>${esc(title)}</b><span class="ht-who">${who}</span>${owner >= 0 ? `<span class="ht-hp"><i style="width:${hp}%"></i></span>` : ''}${hint ? `<span class="ht-hint">${hint}</span>` : ''}`;
+    if (fogged) hint = 'Last seen here — hidden by fog.';
+    el.innerHTML = `<b>${esc(title)}</b><span class="ht-who">${who}</span>${owner >= 0 && !fogged ? `<span class="ht-hp"><i style="width:${hp}%"></i></span>` : ''}${hint ? `<span class="ht-hint">${hint}</span>` : ''}`;
     el.classList.remove('hidden');
     el.style.left = Math.min(window.innerWidth - el.offsetWidth - 8, inp.m.sx + 18) + 'px';
     el.style.top = Math.max(48, inp.m.sy - el.offsetHeight - 12) + 'px';
@@ -685,11 +688,12 @@ const UI = (() => {
         const cnt = g.buildings.reduce((n, b) => n + (b.owner === me && !b.dead ? b.queue.filter((q) => q.type === type).length : 0), 0);
         slots[i] = {
           key, icon: Sprites.icon(type, p.color), title: def.name, label: SHORT[type] || def.name,
-          desc: unitStatsDesc(def) + `<div class="tt-note">Trained at your ${prodName}. New units walk to its rally point.</div>`,
+          desc: unitStatsDesc(def) + `<div class="tt-note">Trained at the ${prodName} you have selected (otherwise your least busy one). New units walk to its rally point.</div>`,
           cost: def.cost, pop: def.pop, time: def.buildTime, locked, poor: !g.canAfford(me, def.cost), count: cnt || '',
           action: () => {
             if (locked) { flashHint(locked); Sound.play('error'); return; }
-            const r = g.cmdTrainAny(me, type);
+            const selB = inp.selected().filter((e) => e.kind === 'building' && e.owner === me).map((e) => e.id);
+            const r = g.cmdTrainAny(me, type, selB);
             if (!r.ok) { flashHint(r.reason || 'Cannot train'); Sound.play('error'); } else Sound.play('build');
           },
         };

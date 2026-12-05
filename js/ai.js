@@ -121,7 +121,7 @@ class AIPlayer {
     if (harbor && sea.length && this.boats.length < 1 && !harbor.queue.some((q) => q.type === 'builderboat')) g.cmdTrain(me, harbor.id, 'builderboat');
     for (const bt of this.boats) {
       if (bt.order.type === 'build' || bt.order.type === 'repair' || bt.pathPending) continue;
-      const free = sea.filter((d) => !g.blocked[d.y * g.W + d.x]);
+      const free = sea.filter((d) => !g.hexBld[d.cell]);
       if (!free.length || !g.canAfford(me, BUILDINGS.oilrig.cost)) break;
       free.sort((a, b) => Math.hypot(a.x * TILE - bt.x, a.y * TILE - bt.y) - Math.hypot(b.x * TILE - bt.x, b.y * TILE - bt.y));
       g.cmdBuild(me, [bt.id], 'oilrig', free[0].col, free[0].row);
@@ -175,7 +175,7 @@ class AIPlayer {
     for (const d of g.map.deposits) {
       if (d.kind !== kind) continue;
       const i = d.y * g.W + d.x;
-      if ((kind === 'sea' || g.inZone(me, i)) && !g.blocked[i]) out.push(d);
+      if ((kind === 'sea' || g.inZone(me, i)) && !g.hexBld[d.cell]) out.push(d);
     }
     return out;
   }

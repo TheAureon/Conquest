@@ -28,7 +28,7 @@ class Pathfinder {
     if (!g.blocked[i]) return 1;
     if (owner === undefined || owner < 0) return 0;
     const b = g.entities.get(g.bldAt[i]);
-    if (!b || !b.def.wall) return 0;
+    if (!b || !(b.def.wall || b.wallTower)) return 0;
     if (b.def.gate && b.built && g.allied(owner, b.owner)) return 1;
     if (cls !== 'naval' && g.hostile(owner, b.owner)) return 2;
     return 0;
