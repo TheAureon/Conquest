@@ -80,7 +80,7 @@ Cities can't be built; you capture villages and grow them.
 
 ## Maps
 
-There are five handmade maps, plus a procedural generator with four sizes (80–176 tiles) and four terrain styles.
+There are six handmade maps, plus a procedural generator with four sizes (80–176 tiles) and four terrain styles.
 
 | Map | Players | Description |
 |---|---|---|
@@ -89,8 +89,30 @@ There are five handmade maps, plus a procedural generator with four sizes (80–
 | The Ring | 8 | A mountain fortress whose central crater holds rich deposits |
 | Archipelago | 8 | Islands linked by shallow fords; hover tanks and aircraft dominate |
 | Highlands | 6 | Six valleys walled by mountain ridges with narrow passes |
+| World | 8 | A stylised Earth: seven continents linked by straits and island chains |
 
 The procedural terrain styles are Continents, Lakes, Highlands and Islands.
+
+## Nation rules
+
+A switch in match setup (**on** by default; set it to *Off (classic)* for the original game). Inspired by nation-sim games, it adds a layer of statecraft on top of everything else. Open it with **Nation** (`F4`):
+
+- **Government**: pick one at setup and change it mid-match (3-minute cooldown, costs 15 stability).
+  - **Balanced**: the classic nation.
+  - **Federation**: +12% credits, +50% treaty trade, +8 stability, faster war exhaustion.
+  - **Collective**: units train 25% faster, +15% population cap, −5% credits.
+  - **Junta**: +10% damage, half the war exhaustion, −4 stability, rivals like you less.
+  - **Dominion**: cities +30% HP, grow 40% faster, +3 credits/s from the capital.
+- **Stability** (0–100, shown in the top bar): it drifts toward a target made of your government, taxes, treaties, war exhaustion, capital, empire size, Hospitals and Ascensions. Above 50 it boosts income and below 50 it cuts it. Below 25, outlying cities revolt and break away. Losing cities (above all your capital) shakes it. War exhaustion builds while you fight and lose units, and fades in peace.
+- **Taxes**: five levels from Very low (−20% credits, +8 stability) to Very high (+30% credits, −16 stability).
+- **Capital**: move it to another city (300 credits, 2-minute cooldown), or name a new one for 100 if yours fell. Cities also get a **Make capital** button. Domination Cores can't move.
+- **World market**: buy or sell xenite for credits. Every nation trades there, so prices rise and fall with supply and demand.
+- **Ascensions**: hit a goal to re-form your nation under a grander name with a permanent bonus. The goals are Commonwealth, Grand Union, Hegemony and Imperium, plus "United <continent>" on the World map.
+- **Peace terms & puppets** (Diplomacy, while at war):
+  - offer peace and give a city;
+  - demand one of theirs;
+  - demand that they become your **puppet state**: puppets join your wars, pay you 20% of their credit income and can't ascend, and they can declare independence later.
+  - Outside war you can gift cities. The AI uses all of this too.
 
 ## Career progression
 
@@ -132,7 +154,8 @@ js/util.js        RNG, noise, heap, spatial hash, colors
 js/data.js        all unit, building, tech, terrain and AI definitions (tweak balance here)
 js/map.js         handmade maps + procedural generator + connectivity fixing
 js/path.js        A* pathfinding with path smoothing
-js/diplomacy.js   relations, opinions, proposals, tribute
+js/diplomacy.js   relations, opinions, proposals, tribute, peace terms
+js/nation.js      Nation rules: governments, stability, taxes, capital, market, puppets, Ascensions
 js/game.js        simulation: combat, economy, territory, capture, fog, victory
 js/ai.js          computer opponents (economy, expansion, attacks, diplomacy)
 vendor/three.min.js  Three.js r149 (MIT)

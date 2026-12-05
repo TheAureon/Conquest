@@ -62,6 +62,8 @@
           <label data-tip="Neutral: nations decide on war and peace through diplomacy. Total war: everyone fights from the start.">Starting relations <select id="opt-dip"><option value="neutral" selected>Neutral (diplomacy)</option><option value="war">Total war</option></select></label>
           <label data-tip="Allies share vision and win together.">Alliances <select id="opt-alliances"><option value="yes" selected>Allowed</option><option value="no">Disabled</option></select></label>
           <label data-tip="Nobody can declare war during this time — a calm start to expand.">Peace period <select id="opt-peace"><option value="0">None</option><option value="120" selected>2 minutes</option><option value="300">5 minutes</option><option value="600">10 minutes</option></select></label>
+          <label data-tip="Governments, stability, taxes, capitals, a world market, puppet states and Ascensions. Turn off for the classic game.">Nation rules <select id="opt-nation"><option value="yes" selected>On</option><option value="no">Off (classic)</option></select></label>
+          <label id="lbl-gov" data-tip="Your starting government. You can change it during the match in Nation (F4).">Government <select id="opt-gov"></select></label>
           <label id="lbl-goal" data-tip="Share of all land your coalition must hold for 60 seconds.">Territory goal <select id="opt-goal"><option value="40">40%</option><option value="50" selected>50%</option><option value="60">60%</option><option value="75">75%</option></select></label>
         </div>
       </section>
@@ -82,6 +84,7 @@
       <div class="res xenite" data-tip="<b>Xenite</b> — needed for advanced units and research. Build Extractors on purple crystals inside your borders."><span class="ri" data-icon="xenite"></span><div class="rtext"><div class="rval"><b id="r-xenite">0</b><em id="r-xinc">+0/s</em></div><div class="rlab">Xenite</div></div></div>
       <div class="res pop" id="res-pop" data-tip="<b>Population</b> — units in use / maximum. Grow cities or build Supply Depots to raise the limit."><span class="ri" data-icon="pop"></span><div class="rtext"><div class="rval"><b id="r-pop">0/0</b></div><div class="rlab">Population</div></div></div>
       <div class="res cities" data-tip="<b>Cities</b> you control. Capture grey villages to gain more."><span class="ri" data-icon="city"></span><div class="rtext"><div class="rval"><b id="r-cities">0</b></div><div class="rlab">Cities</div></div></div>
+      <div class="res stab hidden" id="res-stab" data-act="nation" data-tip="<b>Stability</b> — how settled your nation is. High stability boosts income; below 25, cities may revolt. Click for details (F4)."><span class="ri" data-icon="shield"></span><div class="rtext"><div class="rval"><b id="r-stab">70</b><em id="r-stab-d"></em></div><div class="rlab">Stability</div></div></div>
       <div class="res land" id="res-land" data-tip="<b>Land</b> — your share of all the land on the map."><span class="ri" data-icon="land"></span><div class="rtext"><div class="rval"><b id="r-terr">0%</b></div><div class="rlab">Land</div></div></div>
     </div>
     <div class="spacer"></div>
@@ -94,6 +97,7 @@
       <button class="sbtn" data-speed="3">3×</button>
     </div>
     <button class="tbtn" data-act="research"><span data-icon="research"></span><span class="tlabel">Research</span><kbd>F2</kbd></button>
+    <button class="tbtn hidden" id="nation-btn" data-act="nation"><span data-icon="crown"></span><span class="tlabel">Nation</span><kbd>F4</kbd><span id="nat-badge" class="badge hidden">!</span></button>
     <button class="tbtn" data-act="diplomacy"><span data-icon="diplomacy"></span><span class="tlabel">Diplomacy</span><kbd>F3</kbd><span id="dip-badge" class="badge hidden">!</span></button>
     <button class="tbtn icon" data-act="help" data-tip="How to play (F1)"><span data-icon="help"></span></button>
     <button class="tbtn icon" data-act="menu" data-tip="Menu (Esc)"><span data-icon="menu"></span></button>
@@ -121,6 +125,7 @@
 <script src="js/map.js"></script>
 <script src="js/path.js"></script>
 <script src="js/diplomacy.js"></script>
+<script src="js/nation.js"></script>
 <script src="js/game.js"></script>
 <script src="js/ai.js"></script>
 <script src="js/sprites.js"></script>

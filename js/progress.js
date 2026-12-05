@@ -39,7 +39,7 @@ const Progress = (() => {
   // ------------------------------------------------------------------ unlock table (level rewards)
   // kind: mode | map | diff | size | accent | emblem | color
   const UNLOCKS = [
-    [1, 'mode', 'conquest'], [1, 'mode', 'territory'], [1, 'map', 'random'], [1, 'map', 'crossroads'], [1, 'diff', 'easy'], [1, 'diff', 'normal'],
+    [1, 'mode', 'conquest'], [1, 'mode', 'territory'], [1, 'map', 'random'], [1, 'map', 'crossroads'], [1, 'map', 'world'], [1, 'diff', 'easy'], [1, 'diff', 'normal'],
     [1, 'size', 'small'], [1, 'size', 'medium'], [1, 'accent', 'cyan'], [1, 'emblem', 'star'], [1, 'skin', 'standard'],
     [2, 'mode', 'fog'], [2, 'map', 'twinrivers'], [2, 'emblem', 'shield'],
     [3, 'diff', 'hard'], [3, 'map', 'highlands'], [3, 'color', 'arctic'],
@@ -99,6 +99,10 @@ const Progress = (() => {
     { id: 'allied_win', name: 'Brothers in Arms', desc: 'Win as part of an alliance.', xp: 400, emblem: 'alliance', check: (m) => m.won && m.reason === 'alliance' },
     { id: 'peacemaker', name: 'Peacemaker', desc: 'Sign 3 peace treaties in one match.', xp: 300, emblem: 'peace', check: (m) => m.s.peaces >= 3 },
     { id: 'diplomat', name: 'Diplomat', desc: 'Form 2 alliances in one match.', xp: 300, title: 'Diplomat', check: (m) => m.s.alliances >= 2 },
+    // nation rules
+    { id: 'ascend', name: 'Rise of an Empire', desc: 'Ascend your nation (Nation rules).', xp: 400, check: (m) => (m.s.ascensions || 0) >= 1 },
+    { id: 'ascend3', name: 'Manifest Destiny', desc: 'Ascend 3 times in one match.', xp: 800, title: 'the Ascendant', check: (m) => (m.s.ascensions || 0) >= 3 },
+    { id: 'puppeteer', name: 'Puppet Master', desc: 'Turn a rival into your puppet state.', xp: 500, title: 'Puppet Master', check: (m) => (m.s.puppets || 0) >= 1 },
     // empire
     { id: 'conqueror10', name: 'City Taker', desc: 'Capture 10 cities in one match.', xp: 400, check: (m) => m.s.captured >= 10 },
     { id: 'empire15', name: 'Empire', desc: 'Rule 15 cities at the same time.', xp: 600, title: 'Emperor', check: (m) => m.s.peakCities >= 15 },
@@ -238,6 +242,8 @@ const Progress = (() => {
     add(`Enemies destroyed (${m.s.kills})`, Math.min(400, m.s.kills * 2));
     add(`Cities captured (${m.s.captured})`, Math.min(500, m.s.captured * 25));
     add(`Technologies (${m.s.researched})`, m.s.researched * 10);
+    if (m.s.ascensions) add(`Ascensions (${m.s.ascensions})`, m.s.ascensions * 50);
+    if (m.s.puppets) add(`Puppet states (${m.s.puppets})`, m.s.puppets * 60);
     const base = lines.reduce((a, l) => a + l[1], 0);
     const avg = m.diffs.length ? m.diffs.reduce((a, d) => a + (DIFF_MULT[d] || 1), 0) / m.diffs.length : 1;
     let mult = avg * (1 + 0.05 * Math.max(0, m.nations - 2));

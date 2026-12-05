@@ -584,10 +584,18 @@ class AIPlayer {
   }
 
   // ---------------------------------------------------------------- diplomacy
-  evaluateProposal(from, kind) {
+  evaluateProposal(from, kind, terms) {
     const g = this.g, dip = g.dip, me = this.pid;
     const op = dip.op(me, from);
     const myP = this.p.power + 1, theirP = g.players[from].power + 1;
+    if (kind === 'peace' && terms) {
+      const warDur = dip.duration(me, from);
+      if (terms.puppet === 2) return true; // they submit to us
+      if (terms.puppet === 1 && !((myP < theirP * 0.35 && this.p.cities <= 3) || myP < theirP * 0.2)) return false;
+      if (terms.take && !((myP < theirP * 0.6 && warDur >= 45) || (myP < theirP * 0.85 && warDur > 180))) return false;
+      if (terms.puppet === 1 || terms.take) return true;
+      if (terms.give) return warDur >= 30 && (myP < theirP * 0.9 || op + 35 + (myP < theirP ? 15 : -10) - this.aggr * 15 > 0);
+    }
     if (kind === 'peace') {
       if (dip.get(me, from) === 'neutral') return op > -20;
       if (myP < theirP * 0.6) return true;
@@ -605,15 +613,56 @@ class AIPlayer {
     return false;
   }
 
+  // Nation rules: taxes, the market, a lost capital and peace terms.
+  nation() {
+    const g = this.g, nat = g.nat, me = this.pid, p = this.p;
+    if (!nat || !p.alive) return;
+    const n = p.nat;
+    if (n.stab < 38 && n.tax > 0) nat.setTax(me, n.tax - 1);
+    else if (n.stab > 72 && n.tax < (this.d.aggression > 1.1 ? 4 : 3) && n.target > 60) nat.setTax(me, n.tax + 1);
+    if (!nat.hasCapital(me)) {
+      const best = g.buildings.filter((b) => !b.dead && b.isCity && b.owner === me).sort((a, b) => b.level - a.level)[0];
+      if (best && nat.canMoveCapital(me, best.id).ok) nat.moveCapital(me, best.id);
+    }
+    if (p.xenite > 600 && p.credits < 200 && nat.market.price > 2.5) nat.trade(me, 'sell', 100);
+    else if (p.xenite < 60 && p.credits > 900 && nat.market.price < 7) nat.trade(me, 'buy', 50);
+  }
+
+  // Pick the city we would most easily part with (or demand): low level, far from its capital.
+  spareCity(owner) {
+    const g = this.g, cap = g.buildings.find((b) => !b.dead && b.isCity && b.owner === owner && b.capital);
+    const pool = g.buildings.filter((b) => !b.dead && b.isCity && b.owner === owner && g.dip.cityTradable(b.id, owner));
+    pool.sort((a, b) => (a.level - b.level) || ((cap ? Math.hypot(b.x - cap.x, b.y - cap.y) - Math.hypot(a.x - cap.x, a.y - cap.y) : 0)));
+    return pool[0] || null;
+  }
+
+  termsDiplomacy(o, myP, oP) {
+    const g = this.g, dip = g.dip, me = this.pid;
+    if (!g.nat || dip.proposalCooldown(me, o.id) > 0 || dip.duration(me, o.id) < 90) return false;
+    if (myP < oP * 0.4) {
+      const c = this.spareCity(me);
+      if (c) { dip.propose(me, o.id, 'peace', { give: c.id }); return true; }
+    }
+    if (myP > oP * 2.5 && o.cities <= 3 && this.rng() < 0.2) { dip.propose(me, o.id, 'peace', { puppet: 1 }); return true; }
+    if (myP > oP * 1.8 && this.rng() < 0.15) {
+      const c = this.spareCity(o.id);
+      if (c) { dip.propose(me, o.id, 'peace', { take: c.id }); return true; }
+    }
+    return false;
+  }
+
   diplomacy() {
     const g = this.g, dip = g.dip, me = this.pid;
     if (!this.p.alive) return;
+    this.nation();
+    if (g.nat && g.nat.isPuppet(me)) return; // our overlord decides war and peace
     const myP = this.p.power + 1;
     const nWars = dip.atWarCount(me);
     const others = g.players.filter((o) => o.alive && o.id !== me);
     for (const o of others) {
       const rel = dip.get(me, o.id), op = dip.op(me, o.id), oP = o.power + 1;
       if (rel === 'war') {
+        if (this.termsDiplomacy(o, myP, oP)) continue;
         const dur = dip.duration(me, o.id);
         if (dur > 90 && (myP < oP * 0.55 || (op > -15 && this.rng() < 0.12) || (nWars > 1 && this.rng() < 0.2))) dip.propose(me, o.id, 'peace');
       } else if (rel === 'alliance') {

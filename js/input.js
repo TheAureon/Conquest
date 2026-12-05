@@ -287,7 +287,7 @@ class Input {
     // Escape closes windows everywhere, including the main menu
     if (k === 'Escape' && UI.isModalOpen() && UI.getModalKind() !== 'end' && (!this.active() || !this.mode)) { UI.closeModal(); return; }
     if (!this.active()) return;
-    if (['F1', 'F2', 'F3', 'F10', 'Tab'].includes(k)) e.preventDefault();
+    if (['F1', 'F2', 'F3', 'F4', 'F10', 'Tab'].includes(k)) e.preventDefault();
     if ((k === 'z' || k === 'Z') && !e.ctrlKey && !e.metaKey && !UI.isModalOpen()) {
       // Z: cancel what you're doing, or deselect
       if (this.mode) { this.setMode(null); return; }
@@ -301,12 +301,13 @@ class Input {
       UI.openPause(); return;
     }
     if (UI.isModalOpen()) {
-      if ((k === 'F2' && UI.getModalKind() === 'research') || (k === 'F3' && UI.getModalKind() === 'diplomacy')) UI.closeModal();
+      if ((k === 'F2' && UI.getModalKind() === 'research') || (k === 'F3' && UI.getModalKind() === 'diplomacy') || (k === 'F4' && UI.getModalKind() === 'nation')) UI.closeModal();
       return;
     }
     this.keys.add(k);
     if (k === 'F2') { UI.openResearch(); return; }
     if (k === 'F3') { UI.openDiplomacy(); return; }
+    if (k === 'F4') { UI.openNation(); return; }
     if (k === 'F10' || k === 'F1') { if (k === 'F1') UI.openHelp(true); else UI.openPause(); return; }
     if (k === 'p' || k === 'P' || k === 'Pause') { this.app.setSpeed(this.app.speed === 0 ? (this.app.prevSpeed || 1) : 0); return; }
     if (/^[0-9]$/.test(k)) { this.groupKey(+k, e); return; }

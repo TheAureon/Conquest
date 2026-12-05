@@ -26,6 +26,7 @@ class Game {
     this.deadFlag = false;
     this.ecoT = 0; this.vicT = 1; this.fogT = 0; this.sepT = 0;
     this.noteThrottle = new Map();
+    this.nat = null; // Nation rules (js/nation.js), created below when cfg.nationRules is on
 
     const m = MapGen.build(cfg);
     this.map = m;
@@ -63,7 +64,7 @@ class Game {
       techs: new Set(), researching: new Set(), alive: true, capitalId: 0, cities: 0,
       incomeC: 0, incomeX: 0, incomeMult: pc.type === 'human' ? 1 : AI_DIFF[pc.difficulty || 'normal'].income,
       orbitalReady: 0, terr: 0, holdTime: 0, power: 0, eliminatedAt: 0,
-      stats: { kills: 0, losses: 0, captured: 0, built: 0, earnedC: 0, earnedX: 0, peakTerr: 0, peakCities: 0, dmg: 0, researched: 0, orbitals: 0, alliances: 0, peaces: 0, maxLevel: 1, citiesLost: 0, trained: {} },
+      stats: { kills: 0, losses: 0, captured: 0, built: 0, earnedC: 0, earnedX: 0, peakTerr: 0, peakCities: 0, dmg: 0, researched: 0, orbitals: 0, alliances: 0, peaces: 0, maxLevel: 1, citiesLost: 0, trained: {}, ascensions: 0, puppets: 0 },
     }));
     this.humanId = this.players.findIndex((p) => p.isHuman);
     this.humanDefeated = false;
@@ -91,6 +92,7 @@ class Game {
       const start = [['engineer', -1.6, 1.8], ['engineer', 1.6, 1.8], ['rifleman', -1.6, -1.8], ['rifleman', 1.6, -1.8]];
       for (const [type, ox, oy] of start) this.spawnUnit(type, p.id, c.x + ox * TILE, c.y + oy * TILE);
     }
+    if (cfg.nationRules) { this.nat = new Nation(this); this.updateEconomy(); }
     this.updateFog();
     this.ais = this.players.map((p) => (p.isHuman ? null : new AIPlayer(this, p.id, p.difficulty)));
   }
@@ -132,6 +134,7 @@ class Game {
     if (c.owner < 0) return CITY.villageHp;
     let hp = CITY.levels[c.level].hp * (this.has(c.owner, 'fortify') ? 1.4 : 1);
     if (this.mode === 'domination' && c.capital) hp *= 2.5;
+    if (this.nat) hp *= this.nat.cityHpMult(c.owner);
     return hp;
   }
 
@@ -243,6 +246,7 @@ class Game {
     this.fogT -= dt;
     if (this.fogT <= 0) { this.fogT = 0.25; this.updateFog(); }
     this.dip.update(dt);
+    if (this.nat) this.nat.update(dt);
     for (const ai of this.ais) if (ai) ai.update(dt);
     this.vicT -= dt;
     if (this.vicT <= 0) { this.vicT = 1; this.checkVictory(); }
@@ -287,9 +291,11 @@ class Game {
       p.incomeX = p._x * p.incomeMult;
       p.popCap = Math.min(200, p._pop + (p.techs.has('logistics') ? 10 : 0));
       p.cities = p._cities;
+      if (this.nat) this.nat.adjustIncome(p, this.dip.treatyCount(p.id));
       p.power = p._power;
       p.stats.peakCities = Math.max(p.stats.peakCities, p.cities);
     }
+    if (this.nat) this.nat.applyTribute();
   }
 
   computeTerritory() {
@@ -1023,7 +1029,8 @@ class Game {
   applyDamage(t, raw, wtype, att, src) {
     if (t.dead) return;
     const armor = t.kind === 'unit' ? t.def.armor : 'bld';
-    const dmg = raw * DMG[wtype][armor];
+    let dmg = raw * DMG[wtype][armor];
+    if (this.nat && att >= 0) dmg *= this.nat.dmgMult(att);
     if (dmg <= 0) return;
     t.hp -= dmg;
     t.lastHit = this.time;
@@ -1064,6 +1071,7 @@ class Game {
     if (e.kind === 'unit') {
       p.popUnits -= e.def.pop;
       p.stats.losses++;
+      if (this.nat) this.nat.onUnitLost(e.owner, e.def);
       if (killer >= 0) this.players[killer].stats.kills++;
       if (src && src.kind === 'unit') src.kills = (src.kills || 0) + 1;
       if (e.cargo) for (const c of e.cargo) { c.dead = true; p.popUnits -= c.def.pop; p.stats.losses++; if (killer >= 0) this.players[killer].stats.kills++; }
@@ -1293,7 +1301,7 @@ class Game {
     // production
     if (b.queue.length && !(b.isCity && b.upgrade)) {
       const q = b.queue[0];
-      q.t -= dt;
+      q.t -= dt * (this.nat ? this.nat.trainMult(owner) : 1);
       if (q.t <= 0) {
         b.queue.shift();
         this.players[owner].popQueued -= UNITS[q.type].pop;
@@ -1391,7 +1399,7 @@ class Game {
   updateCity(c, dt) {
     if (c.hp < c.maxHp && this.time - c.lastHit > 10) c.hp = Math.min(c.maxHp, c.hp + c.maxHp * 0.01 * dt);
     if (c.upgrade) {
-      c.upgrade.t -= dt;
+      c.upgrade.t -= dt * (this.nat ? this.nat.upgradeMult(c.owner) : 1);
       if (c.upgrade.t <= 0) {
         c.upgrade = null;
         c.level++;
@@ -1430,9 +1438,10 @@ class Game {
   }
 
   transferCity(c, newOwner) {
-    const old = c.owner;
+    const old = c.owner, wasCapital = !!c.capital;
     c.owner = newOwner;
     c.capture = { owner: -1, progress: 0 };
+    if (this.nat) this.nat.onCityTransfer(old, newOwner, wasCapital && old >= 0);
     if (old >= 0) {
       const po = this.players[old];
       for (const q of c.queue) { po.popQueued -= UNITS[q.type].pop; }
@@ -1461,6 +1470,28 @@ class Game {
     if (old >= 0) this.checkElimination(old);
   }
 
+  // Peaceful handover (peace terms, gifts): the city keeps its level and nobody is angered.
+  cedeCity(c, newOwner) {
+    const old = c.owner;
+    if (!c || c.dead || !c.isCity || old < 0 || old === newOwner || c.capital) return false;
+    const po = this.players[old];
+    for (const q of c.queue) po.popQueued -= UNITS[q.type].pop;
+    const k = c.hp / c.maxHp;
+    c.owner = newOwner; c.queue = []; c.upgrade = null; c.rally = null; c.target = null;
+    c.capture = { owner: -1, progress: 0 };
+    c.maxHp = this.cityMaxHp(c); c.hp = c.maxHp * k;
+    po.stats.citiesLost++;
+    if (this.nat) { this.nat.shock(old, -3); this.nat.shock(newOwner, 2); }
+    this.terrDirty = true; this.ecoT = 0;
+    this.emit({ t: 'fx', fx: 'capture', x: c.x, y: c.y, owner: newOwner });
+    this.emit({ t: 'captured', c, old, owner: newOwner });
+    if (newOwner === this.humanId) { this.note(newOwner, `${po.name} handed ${c.name} over to us.`, 'good', { x: c.x, y: c.y }); this.emit({ t: 'sound', s: 'capture' }); }
+    else if (old === this.humanId) this.note(old, `${c.name} was handed over to ${this.players[newOwner].name}.`, 'warn', { x: c.x, y: c.y });
+    else if (this.humanId >= 0) this.note(-1, `${po.name} ceded ${c.name} to ${this.players[newOwner].name}.`, 'info', { x: c.x, y: c.y }, true);
+    this.checkElimination(old);
+    return true;
+  }
+
   checkElimination(pid) {
     const p = this.players[pid];
     if (!p.alive) return;
@@ -1472,6 +1503,7 @@ class Game {
     const p = this.players[pid];
     p.alive = false;
     p.eliminatedAt = this.time;
+    if (this.nat) this.nat.onEliminate(pid);
     for (const u of this.units) if (!u.dead && u.owner === pid) this.kill(u, -1, null);
     for (const b of this.buildings) if (!b.dead && b.owner === pid && !b.isCity) this.kill(b, -1, null);
     this.dip.proposals = this.dip.proposals.filter((pr) => pr.from !== pid && pr.to !== pid);
@@ -1489,8 +1521,8 @@ class Game {
       c.owner = -1; c.level = 1; c.capital = false; c.queue = []; c.upgrade = null;
       c.maxHp = this.cityMaxHp(c); c.hp = c.maxHp;
     }
-    this.players[pid].popQueued = 0;
     this.eliminate(pid);
+    this.players[pid].popQueued = 0;
   }
 
   updateStrikes(dt) {

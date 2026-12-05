@@ -140,6 +140,7 @@ const UI = (() => {
       const a = act.dataset.act;
       if (a === 'research') openResearch();
       if (a === 'diplomacy') openDiplomacy();
+      if (a === 'nation') openNation();
       if (a === 'menu') openPause();
       if (a === 'help') openHelp(true);
       if (a === 'orbital') App.input.startOrbital();
@@ -248,6 +249,8 @@ const UI = (() => {
     mp.addEventListener('click', (e) => { const c = e.target.closest('[data-map]'); if (c && lockedPick('map', c.dataset.map)) { setup.map = c.dataset.map; renderSetup(); } });
     for (const id of ['#opt-size', '#opt-style', '#opt-villages']) $(id).addEventListener('change', () => renderSetup());
     $('#opt-seed').addEventListener('change', () => renderSetup());
+    $('#opt-gov').innerHTML = GOV_KEYS.map((k) => `<option value="${k}">${GOVS[k].name} — ${GOVS[k].fx[0]}</option>`).join('');
+    $('#opt-nation').addEventListener('change', () => renderSetup());
     // preset previews are drawn lazily so the menu opens instantly
     setTimeout(() => {
       for (const [k, p] of Object.entries(MapGen.PRESETS)) {
@@ -286,6 +289,7 @@ const UI = (() => {
     document.querySelectorAll('#map-cards .card').forEach((c) => c.classList.toggle('sel', c.dataset.map === setup.map));
     $('#random-opts').classList.toggle('hidden', setup.map !== 'random');
     $('#lbl-goal').classList.toggle('hidden', setup.mode !== 'territory');
+    $('#lbl-gov').classList.toggle('hidden', $('#opt-nation').value !== 'yes');
     const max = maxPlayers();
     let open = 0;
     $('#slots').innerHTML = setup.slots.map((s, i) => {
@@ -320,7 +324,7 @@ const UI = (() => {
   function startFromSetup() {
     const players = setup.slots.filter((s) => s.type !== 'closed').map((s) => ({
       name: s.name, color: s.color, type: s.type === 'human' ? 'human' : 'ai', difficulty: s.type === 'human' ? undefined : s.type,
-      skin: s.type === 'human' ? Progress.skin() : undefined,
+      skin: s.type === 'human' ? Progress.skin() : undefined, gov: s.type === 'human' ? $('#opt-gov').value : undefined,
     }));
     if (players.length < 2) { flashHint('Add at least one AI opponent.'); Sound.play('error'); return; }
     App.startGame({
@@ -330,6 +334,7 @@ const UI = (() => {
         : { kind: 'preset', id: setup.map },
       players, startRes: $('#opt-res').value, dipStart: $('#opt-dip').value, alliances: $('#opt-alliances').value === 'yes',
       peaceTime: +$('#opt-peace').value, territoryGoal: +$('#opt-goal').value, seed: hashSeed($('#opt-seed').value.trim()),
+      nationRules: $('#opt-nation').value === 'yes',
     });
   }
 
@@ -343,7 +348,7 @@ const UI = (() => {
         { name: names[0], color: cols[0], type: 'ai', difficulty: 'normal' },
         { name: names[1], color: cols[1], type: 'ai', difficulty: 'normal' },
         { name: names[2], color: cols[2], type: 'ai', difficulty: 'easy' }],
-      startRes: 'normal', dipStart: 'neutral', alliances: true, peaceTime: 120, territoryGoal: 50, seed: (Math.random() * 1e9) >>> 0,
+      startRes: 'normal', dipStart: 'neutral', alliances: true, peaceTime: 120, territoryGoal: 50, seed: (Math.random() * 1e9) >>> 0, nationRules: true,
     });
   }
 
@@ -391,6 +396,15 @@ const UI = (() => {
         $('#orb-label').textContent = cd > 0 ? `Orbital ${Math.ceil(cd)}s` : 'Orbital Strike';
         ob.disabled = cd > 0;
       } else ob.classList.add('hidden');
+      $('#res-stab').classList.toggle('hidden', !g.nat);
+      $('#nation-btn').classList.toggle('hidden', !g.nat);
+      if (g.nat) {
+        const n = p.nat, d = n.target - n.stab;
+        $('#r-stab').textContent = Math.round(n.stab);
+        $('#r-stab-d').textContent = Math.abs(d) < 0.5 ? '' : d > 0 ? '▲' : '▼';
+        $('#res-stab').className = 'res stab ' + (n.stab >= 60 ? 'ok' : n.stab >= 35 ? 'mid' : 'low');
+        $('#nat-badge').classList.toggle('hidden', !p.alive || !g.nat.ascensions.some((a) => g.nat.canAscend(me, a.id)));
+      }
     }
     $('#r-time').textContent = Util.fmtTime(g.time);
     document.querySelectorAll('[data-speed]').forEach((b) => b.classList.toggle('active', +b.dataset.speed === App.speed));
@@ -437,7 +451,7 @@ const UI = (() => {
         const val = terr ? (p.terr * 100).toFixed(0) + '%' : p.cities;
         html += `<div class="sb-row ${p.alive ? '' : 'dead'} ${p.id === me ? 'me' : ''}" data-player="${p.id}" data-tip="${p.id === me ? 'Your nation' : 'Click to open Diplomacy'}">
           <span class="sb-color" style="background:${p.color}"></span>
-          <span class="sb-name">${esc(p.name)}${p.isHuman ? '' : `<em>${AI_DIFF[p.difficulty].label}</em>`}</span>
+          <span class="sb-name">${esc(p.name)}${g.nat && p.alive && p.nat.overlord >= 0 ? '<em class="pup">Puppet</em>' : ''}${p.isHuman ? '' : `<em>${AI_DIFF[p.difficulty].label}</em>`}</span>
           <span class="sb-val">${terr ? '' : ic('city')}${val}</span>
           <span class="rel ${r}">${ic(r === 'self' ? Progress.emblem() : REL_IC[r])}${p.alive ? (r === 'self' ? 'You' : REL_LABEL[r]) : 'Out'}</span></div>`;
         if (terr && p.alive) html += `<div class="sb-bar"><i style="width:${Math.min(100, p.terr / goal * 100)}%;background:${p.color}"></i></div>`;
@@ -458,8 +472,10 @@ const UI = (() => {
         el = document.createElement('div');
         el.className = 'proposal'; el.dataset.prop = pr.id;
         const from = g.players[pr.from];
-        const what = pr.kind === 'peace' ? '<b>Peace Treaty</b> — no fighting, and both of you earn trade income' : '<b>Alliance</b> — shared vision, and you win together';
-        el.innerHTML = `<div class="prop-ic ${pr.kind}">${ic(pr.kind === 'peace' ? 'peace' : 'alliance')}</div><div class="prop-text"><span class="who" style="color:${from.color}">${esc(from.name)}</span> offers a ${what}.<div class="timer-bar"><i></i></div></div>
+        const t = pr.terms, cn = (id) => { const c = g.ent(id); return c ? `<b>${esc(c.name)}</b>` : 'a city'; };
+        const what = t ? (t.give ? `offers <b>peace</b> and hands you ${cn(t.give)}` : t.take ? `demands ${cn(t.take)} in exchange for <b>peace</b>` : t.puppet === 1 ? 'demands you become their <b>puppet state</b> (you follow their wars and pay 20% of your credit income) in exchange for peace' : 'offers to become your <b>puppet state</b> in exchange for peace')
+          : 'offers a ' + (pr.kind === 'peace' ? '<b>Peace Treaty</b> — no fighting, and both of you earn trade income' : '<b>Alliance</b> — shared vision, and you win together');
+        el.innerHTML = `<div class="prop-ic ${pr.kind}">${ic(pr.kind === 'peace' ? 'peace' : 'alliance')}</div><div class="prop-text"><span class="who" style="color:${from.color}">${esc(from.name)}</span> ${what}.<div class="timer-bar"><i></i></div></div>
           <button class="btn small good" data-pid="${pr.id}" data-ans="yes">${ic('check')}Accept</button><button class="btn small" data-pid="${pr.id}" data-ans="no">Decline</button>`;
         box.appendChild(el);
       }
@@ -761,6 +777,11 @@ const UI = (() => {
           action: () => { const r = g.cmdUpgrade(me, b.id); if (!r.ok) { flashHint(locked || r.reason || 'Cannot grow'); Sound.play('error'); } else Sound.play('build'); } });
       }
     }
+    if (b.isCity && g.nat && !b.capital && g.mode !== 'domination') {
+      const r = g.nat.canMoveCapital(me, b.id);
+      acts.push({ icon: 'star', label: 'Make capital', cost: { c: g.nat.capitalCost(me), x: 0 }, disabled: !r.ok, title: r.ok ? 'Move your capital here (Nation rules)' : r.reason,
+        action: () => { const r2 = g.nat.moveCapital(me, b.id); if (!r2.ok) { flashHint(r2.reason); Sound.play('error'); } else Sound.play('complete'); } });
+    }
     if (b.type === 'lab') {
       acts.push({ icon: 'research', label: 'Research', title: 'Open the technology tree (F2)', primary: true, action: () => openResearch() });
       if (b.research) acts.push({ icon: 'cancel', label: 'Cancel', title: 'Cancel research (full refund)', action: () => g.cmdCancelResearch(me, b.id) });
@@ -1015,6 +1036,7 @@ const UI = (() => {
  ${card('build', 'Walls & defenses', 'In the Defense tab, drag to build <b>Walls</b>; <b>Gates</b> let only you and allies through. Turrets, Missile Defense and hidden Mines guard your borders. Buildings below half health burn until repaired.')}
         ${card('diplomacy', 'Ships & transports', 'Build a <b>Harbor</b> on the coast for boats. Builder Boats claim offshore oil. Select units and click a Transporter, Helicopter or Barge to board; press <kbd>G</kbd> to unload.')}
         ${card('research', 'Research', 'Build a Research Lab and press <kbd>F2</kbd> to unlock tanks, aircraft, plasma weapons, Titan Walkers and Orbital Strikes.')}
+        ${card('crown', 'Nation rules', 'When on (match setup), open Nation with <kbd>F4</kbd>: pick a government, set taxes, keep <b>stability</b> up (below 25, cities revolt), move your capital, trade xenite on the world market and <b>Ascend</b> into a grander nation. In Diplomacy you can trade cities for peace and turn beaten rivals into <b>puppet states</b>.')}
       </div>
       <div class="help-cols"><div>
       <h3>Mouse</h3>
@@ -1035,7 +1057,8 @@ const UI = (() => {
         <tr><td><kbd>Ctrl</kbd>+<kbd>1–9</kbd> / <kbd>1–9</kbd></td><td>Save / recall a group</td></tr>
         <tr><td><kbd>Tab</kbd> · <kbd>H</kbd> · <kbd>Space</kbd></td><td>Army · Capital · Last alert</td></tr>
         <tr><td><kbd>[ ]</kbd> · <kbd>Backspace</kbd></td><td>Rotate in steps · Reset camera</td></tr>
-        <tr><td><kbd>F2</kbd> · <kbd>F3</kbd> · <kbd>P</kbd> · <kbd>Esc</kbd></td><td>Research · Diplomacy · Pause · Menu</td></tr>
+        <tr><td><kbd>F2</kbd> · <kbd>F3</kbd> · <kbd>F4</kbd></td><td>Research · Diplomacy · Nation</td></tr>
+        <tr><td><kbd>P</kbd> · <kbd>Esc</kbd></td><td>Pause · Menu</td></tr>
       </table></div></div>
       <h3>Game modes</h3>
       <p>Borders only exist in <b>Territory</b> mode, where the land is split into hexagons. <b>Conquest</b>: capture every rival city. <b>Domination</b>: destroy every rival capital (their Core). <b>Territory</b>: your coalition holds the target share of land for 60 seconds. <b>Fog of War</b>: conquest where you only see what your forces see — build a Radar Array.</p>
@@ -1092,8 +1115,121 @@ const UI = (() => {
     };
   }
 
+  // ---------------------------------------------------------------- nation (Nation rules)
+  function sparkline(vals, w = 150, h = 34) {
+    const lo0 = Math.min(...vals), hi0 = Math.max(...vals), mid = (lo0 + hi0) / 2, half = Math.max(0.4, (hi0 - lo0) / 2);
+    const pts = vals.map((v, i) => `${(i / Math.max(1, vals.length - 1) * w).toFixed(1)},${(h / 2 - (v - mid) / half * (h / 2 - 3)).toFixed(1)}`).join(' ');
+    return `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><polyline points="${pts}"/></svg>`;
+  }
+
+  function openNation() {
+    const g = App.game;
+    if (!g || g.humanId < 0) return;
+    if (!g.nat) { flashHint('Nation rules are off in this match'); return; }
+    const render = () => {
+      const me = g.humanId, p = g.players[me], n = p.nat, nat = g.nat, gv = GOVS[n.gov];
+      const sc = n.stab >= 60 ? 'good' : n.stab >= 35 ? 'warn' : 'bad';
+      let html = `<h2>${ic('crown')} ${esc(p.name)} <span class="mh-sub">${gv.name}${n.overlord >= 0 ? ` · puppet of <b style="color:${g.players[n.overlord].color}">${esc(g.players[n.overlord].name)}</b>` : ''}${nat.puppetsOf(me).length ? ` · ${nat.puppetsOf(me).length} puppet state${nat.puppetsOf(me).length > 1 ? 's' : ''}` : ''}</span>${closeBtn('n-close')}</h2>`;
+      html += '<div class="nat-grid">';
+      // stability
+      html += `<section class="nat-card"><h3 class="sect">${ic('shield')} Stability</h3>
+        <div class="stab-meter ${sc}"><i style="width:${Math.round(n.stab)}%"></i><span class="tgt" style="left:${Math.round(n.target)}%" data-tip="Where stability is heading"></span><span class="rv" style="left:${NATION.revoltBelow}%"></span></div>
+        <div class="stab-nums"><b class="${sc}">${Math.round(n.stab)}</b><small>heading to <b>${Math.round(n.target)}</b> · credit income ×${nat.stabIncome(me).toFixed(2)}</small></div>
+        <ul class="factors">${n.factors.map(([l, v]) => `<li><span>${esc(l)}</span><b class="${v > 0 ? 'good' : v < 0 ? 'bad' : ''}">${v > 0 ? '+' : ''}${v}</b></li>`).join('')}</ul>
+        ${n.stab < NATION.revoltBelow ? `<p class="mh-help warnbox">${ic('warn')}Unrest! Cities far from your capital may revolt and break away.</p>` : `<p class="hint-s">War exhaustion grows while you are at war and lose units, and fades in peace. Below ${NATION.revoltBelow} stability, cities may revolt.</p>`}
+        ${n.tribute ? `<p class="hint-s">Paying ${ic('credits')}${n.tribute.toFixed(1)}/s tribute to your overlord.</p>` : ''}</section>`;
+      // taxes + capital
+      const cap = nat.capitalOf(me), cd = nat.capitalCooldown(me), cost = nat.capitalCost(me);
+      html += `<section class="nat-card"><h3 class="sect">${ic('credits')} Taxes</h3>
+        <div class="seg">${TAXES.map((t, i) => `<button class="segb ${i === n.tax ? 'on' : ''}" data-tax="${i}">${t.name}</button>`).join('')}</div>
+        <p class="hint-s">Credit income ×${TAXES[n.tax].inc} · stability ${TAXES[n.tax].stab > 0 ? '+' : ''}${TAXES[n.tax].stab}</p>
+        <h3 class="sect">${ic('star')} Capital</h3>
+        <p class="hint-s">${cap ? `<b>${esc(cap.name)}</b> · level ${cap.level}${gv.capInc ? ` · +${gv.capInc} credits/s (${gv.name})` : ''}` : `<b class="bad">No capital</b> — −15 stability until you name one.`}</p>`;
+      if (g.mode === 'domination') html += '<p class="hint-s">In Domination your capital is your Core and cannot move.</p>';
+      else {
+        const cities = g.buildings.filter((b) => !b.dead && b.isCity && b.owner === me && !b.capital).sort((a, b) => b.level - a.level);
+        html += cities.length ? `<div class="cap-list">${cities.slice(0, 12).map((c) => `<button class="btn small" data-cap="${c.id}" ${cd > 0 || p.credits < cost ? 'disabled' : ''}>${ic('star')}${esc(c.name)}<em>Lv ${c.level}</em></button>`).join('')}</div>
+          <p class="hint-s">Make another city your capital for ${ic('credits')}${cost}${cap ? ' (−5 stability)' : ''}${cd > 0 ? ` · ready in ${Math.ceil(cd)}s` : ''}.</p>` : '<p class="hint-s">Capture more cities to be able to move your capital.</p>';
+      }
+      html += '</section>';
+      // market
+      const m = nat.market, trend = m.hist.length > 1 ? m.price - m.hist[Math.max(0, m.hist.length - 7)] : 0;
+      const mbtn = (kind, a) => { const q = nat.quote(kind, a), ok = kind === 'buy' ? p.credits >= q : p.xenite >= a; return `<button class="btn small" data-${kind}="${a}" ${ok ? '' : 'disabled'}>${ic('xenite')}${a}<em>${kind === 'buy' ? '−' : '+'}${q} ${ic('credits')}</em></button>`; };
+      html += `<section class="nat-card"><h3 class="sect">${ic('xenite')} World market</h3>
+        <div class="mk-price"><div><b>${m.price.toFixed(2)}</b><span class="${trend > 0.05 ? 'good' : trend < -0.05 ? 'bad' : ''}">${trend > 0.05 ? '▲' : trend < -0.05 ? '▼' : '■'}</span><small>credits per xenite</small></div>${sparkline(m.hist)}</div>
+        <div class="mk-row"><span>Buy</span>${mbtn('buy', 50)}${mbtn('buy', 200)}</div>
+        <div class="mk-row"><span>Sell</span>${mbtn('sell', 50)}${mbtn('sell', 200)}</div>
+        <p class="hint-s">Every nation trades here: buying pushes the price up, selling pushes it down. It drifts back over time.</p></section>`;
+      // government
+      const gcd = nat.govCooldown(me);
+      html += `<section class="nat-card span3"><h3 class="sect">${ic('hexa')} Government <small>${gcd > 0 ? `can change again in ${Math.ceil(gcd)}s` : 'changing costs 15 stability'}</small></h3><div class="gov-list">${GOV_KEYS.map((k) => {
+        const G = GOVS[k], on = k === n.gov;
+        return `<div class="gov ${on ? 'on' : ''} ${!on && gcd > 0 ? 'cool' : ''}" data-gov="${k}"><div class="gov-h">${ic(G.icon)}<b>${G.name}</b>${on ? `<span class="tstate good">${ic('check')}Current</span>` : ''}</div><small>${G.desc}</small><ul>${G.fx.map((f) => `<li>${f}</li>`).join('')}</ul></div>`;
+      }).join('')}</div></section>`;
+      // ascensions
+      html += `<section class="nat-card span3"><h3 class="sect">${ic('crown')} Ascensions <small>reach a goal to re-form your nation with a grander name and a permanent bonus</small></h3>${n.overlord >= 0 ? `<p class="mh-help warnbox">${ic('warn')}Puppet states cannot ascend. Declare independence in Diplomacy first.</p>` : ''}<div class="asc-list">${nat.ascensions.map((a) => {
+        const done = n.asc.includes(a.id), [v, nn] = nat.ascProgress(me, a), ready = nat.canAscend(me, a.id);
+        return `<div class="asc ${done ? 'done' : ready ? 'ready' : ''} ${a.region ? 'region' : ''}"><div class="asc-h">${ic(a.region ? 'land' : 'crown')}<b>${esc(a.name)}</b></div><small>${esc(a.goal)}</small><em>${esc(a.fx)}</em>
+          <div class="ap"><i style="width:${Math.round(v / nn * 100)}%"></i></div><div class="asc-f">${done ? `<span class="tstate good">${ic('check')}Ascended</span>` : ready ? `<button class="btn small primary" data-asc="${a.id}">${ic('crown')}Ascend</button>` : `<span>${v} / ${nn}</span>`}</div></div>`;
+      }).join('')}</div></section>`;
+      html += '</div>';
+      if (html === lastModalHtml) return;
+      lastModalHtml = html;
+      const sc0 = $('#modal-box').scrollTop;
+      $('#modal-box').innerHTML = html;
+      $('#modal-box').scrollTop = sc0;
+      $('#n-close').onclick = closeModal;
+      injectIcons($('#modal-box'));
+    };
+    openModal('nation', '', render, false);
+    render();
+    $('#modal-box').onpointerdown = (e) => {
+      if (e.button !== 0) return;
+      const me = g.humanId, nat = g.nat, b = e.target.closest('[data-tax],[data-cap],[data-buy],[data-sell],[data-gov],[data-asc]');
+      if (!b || b.disabled || !g.players[me].alive) return;
+      const d = b.dataset;
+      if (d.tax != null) { nat.setTax(me, +d.tax); Sound.play('click'); }
+      else if (d.cap) { const r = nat.moveCapital(me, +d.cap); if (!r.ok) { flashHint(r.reason); Sound.play('error'); } else Sound.play('complete'); }
+      else if (d.buy || d.sell) { const r = nat.trade(me, d.buy ? 'buy' : 'sell', +(d.buy || d.sell)); if (!r.ok) { flashHint(r.reason); Sound.play('error'); } else Sound.play('click'); }
+      else if (d.gov) {
+        if (d.gov === g.players[me].nat.gov) return;
+        if (nat.govCooldown(me) > 0) { flashHint(`You can change government again in ${Math.ceil(nat.govCooldown(me))}s`); Sound.play('error'); return; }
+        const G = GOVS[d.gov];
+        confirm(`Become a <b>${G.name}</b>?<br><br>${G.fx.join(' · ')}<br><br>${ic('warn')} The transition costs 15 stability, and you can't change again for ${NATION.govCooldown / 60} minutes.`, () => { nat.setGov(me, d.gov); openNation(); }, 'Change government', false);
+        return;
+      } else if (d.asc) { if (nat.ascend(me, d.asc)) Sound.play('research'); }
+      render();
+    };
+  }
+
   // ---------------------------------------------------------------- diplomacy
   function opinionLabel(v) { return v < -40 ? 'Hostile' : v < -10 ? 'Unfriendly' : v < 25 ? 'Neutral' : v < 60 ? 'Friendly' : 'Loyal'; }
+
+  // Nation rules: peace terms, city gifts and puppet controls for one nation row.
+  const dipSel = {};
+  function cityOpts(g, owner, key) {
+    const cs = g.buildings.filter((b) => !b.dead && b.isCity && b.owner === owner && g.dip.cityTradable(b.id, owner)).sort((a, b) => b.level - a.level);
+    if (!cs.some((c) => c.id === dipSel[key])) dipSel[key] = cs.length ? cs[0].id : 0;
+    return cs.length ? `<select data-sel="${key}">${cs.map((c) => `<option value="${c.id}" ${c.id === dipSel[key] ? 'selected' : ''}>${esc(c.name)} (Lv ${c.level})</option>`).join('')}</select>` : '';
+  }
+  function natActs(p, r) {
+    const g = App.game, me = g.humanId, dip = g.dip, nat = g.nat;
+    let h = '';
+    if (nat.lordOf(p.id) === me) h += `<button class="btn small" data-d="release" data-p="${p.id}" data-tip="Free them: they become a normal nation at peace with you">Release puppet</button>`;
+    if (nat.lordOf(me) === p.id) h += `<button class="btn small danger" data-d="indep" data-p="${p.id}" ${dip.peaceLocked() ? 'disabled data-tip="Not allowed during the peace period"' : ''}>${ic('war')}Declare independence</button>`;
+    if (r === 'war' && dip.canPropose(me, p.id, 'peace')) {
+      const cd = dip.proposalCooldown(me, p.id) > 0 ? 'disabled data-tip="Wait a little before asking again"' : '';
+      const mine = cityOpts(g, me, 'give' + p.id), theirs = cityOpts(g, p.id, 'take' + p.id);
+      h += '<div class="terms"><span class="terms-l">Peace terms</span>';
+      if (mine) h += `<span class="term">${mine}<button class="btn small" data-d="pgive" data-p="${p.id}" ${cd} data-tip="Offer peace and hand them this city">Peace + give city</button></span>`;
+      if (theirs) h += `<span class="term">${theirs}<button class="btn small" data-d="ptake" data-p="${p.id}" ${cd} data-tip="Peace only if they hand you this city. They accept when they are losing.">Demand city</button></span>`;
+      h += `<button class="btn small" data-d="ppuppet" data-p="${p.id}" ${cd} data-tip="Peace only if they become your puppet state: they follow your wars and pay you 20% of their credit income. They accept only when badly beaten.">${ic('crown')}Demand puppet</button></div>`;
+    } else if (r !== 'war' && p.alive && !(nat.lordOf(p.id) === me) && !nat.isPuppet(me)) {
+      const mine = cityOpts(g, me, 'gift' + p.id);
+      if (mine) h += `<span class="term gift">${mine}<button class="btn small" data-d="gcity" data-p="${p.id}" data-tip="Hand this city over for free — they will like you much more">Gift city</button></span>`;
+    }
+    return h;
+  }
 
   function openDiplomacy() {
     const g = App.game;
@@ -1113,18 +1249,21 @@ const UI = (() => {
         const ratio = p.power / myP;
         const strength = ratio > 2 ? 'Much stronger' : ratio > 1.3 ? 'Stronger' : ratio > 0.77 ? 'Equal' : ratio > 0.45 ? 'Weaker' : 'Much weaker';
         let acts = '';
+        const nat = g.nat;
         if (me >= 0 && p.alive && g.players[me].alive) {
           const cd = dip.proposalCooldown(me, p.id);
           const dis = cd > 0 ? 'disabled data-tip="Wait a little before asking again"' : '';
           if (dip.canPropose(me, p.id, 'peace')) acts += `<button class="btn small" data-d="peace" data-p="${p.id}" ${dis}>${ic('peace')}Offer Peace</button>`;
           if (dip.canPropose(me, p.id, 'alliance')) acts += `<button class="btn small good" data-d="alliance" data-p="${p.id}" ${dis}>${ic('alliance')}Offer Alliance</button>`;
           if (r === 'alliance') acts += `<button class="btn small" data-d="break" data-p="${p.id}">End Alliance</button>`;
-          if (r !== 'war') acts += `<button class="btn small danger" data-d="war" data-p="${p.id}" ${dip.canDeclareWar(me, p.id) ? '' : 'disabled data-tip="Not allowed during the peace period"'}>${ic('war')}Declare War</button>`;
+          const warTip = dip.peaceLocked() ? 'Not allowed during the peace period' : nat && nat.isPuppet(me) ? 'Your overlord decides war and peace' : nat && nat.lordOf(p.id) === me ? 'Release your puppet first' : 'Not possible right now';
+          if (r !== 'war' && !(nat && nat.lordOf(me) === p.id)) acts += `<button class="btn small danger" data-d="war" data-p="${p.id}" ${dip.canDeclareWar(me, p.id) ? '' : `disabled data-tip="${warTip}"`}>${ic('war')}Declare War</button>`;
+          if (nat) acts += natActs(p, r);
           acts += `<span class="gifts"><button class="btn small" data-d="tc" data-p="${p.id}" data-tip="Gift 100 credits — improves their opinion of you">${ic('credits')}100</button><button class="btn small" data-d="tx" data-p="${p.id}" data-tip="Gift 50 xenite — improves their opinion of you">${ic('xenite')}50</button></span>`;
         }
         const opw = Math.round(Math.abs(op) / 2), opl = op >= 0 ? 50 : 50 - opw;
         html += `<div class="nation ${p.alive ? '' : 'dead'}" style="--pc:${p.color}">
-          <div class="n-id"><span class="n-color"></span><div><b>${esc(p.name)}</b><small>${p.isHuman ? 'Human' : 'AI · ' + AI_DIFF[p.difficulty].label} · ${p.cities} cities · ${p.alive ? strength : 'Eliminated'}</small></div></div>
+          <div class="n-id"><span class="n-color"></span><div><b>${esc(p.name)}</b><small>${p.isHuman ? 'Human' : 'AI · ' + AI_DIFF[p.difficulty].label} · ${p.cities} cities · ${p.alive ? strength : 'Eliminated'}${g.nat && p.alive ? ` · ${GOVS[p.nat.gov].name}${p.nat.overlord === me ? ' · <b class="good">your puppet</b>' : p.nat.overlord >= 0 ? ` · puppet of ${esc(g.players[p.nat.overlord].name)}` : ''}` : ''}</small></div></div>
           <span class="rel ${r}">${ic(REL_IC[r])}${p.alive ? REL_LABEL[r] : 'Out'}</span>
           <div class="n-op" data-tip="How much they like you. Gifts, peace and shared enemies raise it; attacks and broken treaties lower it."><small>Opinion of you</small><span class="opbar"><i style="left:${opl}%;width:${opw}%;background:${op >= 0 ? 'var(--good)' : 'var(--bad)'}"></i></span><em>${opinionLabel(op)}</em></div>
           <div class="n-acts">${acts}</div></div>`;
@@ -1153,6 +1292,7 @@ const UI = (() => {
     };
     openModal('diplomacy', '', render, false);
     render();
+    $('#modal-box').onchange = (e) => { const sel = e.target.closest('[data-sel]'); if (sel) dipSel[sel.dataset.sel] = +sel.value; };
     $('#modal-box').onpointerdown = (e) => {
       if (e.button !== 0) return;
       const b = e.target.closest('[data-d]');
@@ -1168,6 +1308,18 @@ const UI = (() => {
         confirm(rel === 'neutral' ? `Declare war on <b>${esc(name)}</b>? Your units will start fighting theirs.` : `Break your ${rel === 'alliance' ? 'alliance' : 'peace treaty'} with <b>${esc(name)}</b> and declare war? <br><br>${ic('warn')} Every nation will trust you less.`, () => { dip.declareWar(me, other); openDiplomacy(); }, 'Declare War');
         return;
       } else if (d === 'break') dip.breakAlliance(me, other);
+      else if (d === 'pgive' || d === 'ptake' || d === 'ppuppet') {
+        const terms = d === 'pgive' ? { give: dipSel['give' + other] } : d === 'ptake' ? { take: dipSel['take' + other] } : { puppet: 1 };
+        const r = dip.propose(me, other, 'peace', terms);
+        if (r === 'accepted') note(`${name} accepted your peace terms!`, 'good');
+        else if (r === 'pending') note(`Terms sent to ${name}.`, 'info');
+        else if (r === 'cooldown') flashHint('Wait before asking again.');
+        else if (r === 'invalid') { flashHint('Those terms are not possible right now'); Sound.play('error'); }
+      } else if (d === 'gcity') {
+        const c = g.ent(dipSel['gift' + other]);
+        if (c) { confirm(`Give <b>${esc(c.name)}</b> (level ${c.level}) to <b>${esc(name)}</b> for free?`, () => { if (!dip.giftCity(me, other, c.id)) flashHint('Cannot gift that city'); openDiplomacy(); }, 'Gift city', false); return; }
+      } else if (d === 'release') g.nat.release(me, other);
+      else if (d === 'indep') { confirm(`Declare independence from <b>${esc(name)}</b>? You will be at <b>war</b> with your former overlord.`, () => { g.nat.independence(me); openDiplomacy(); }, 'Declare independence'); return; }
       else if (d === 'tc') { if (!dip.tribute(me, other, 100, 0)) { flashHint('Not enough credits'); Sound.play('error'); } }
       else if (d === 'tx') { if (!dip.tribute(me, other, 0, 50)) { flashHint('Not enough xenite'); Sound.play('error'); } }
       render();
@@ -1506,7 +1658,7 @@ const UI = (() => {
 
   return {
     init, showScreen, onGameStart, openCareer, renderBadge, update, onEvent, cardKey, flashHint, setHint, note, settings,
-    openResearch, openDiplomacy, openPause, openHelp, closeModal, isModalOpen, getModalKind, confirm,
+    openResearch, openDiplomacy, openNation, openPause, openHelp, closeModal, isModalOpen, getModalKind, confirm,
     resetCard: () => { cardSig = ''; selSig = null; },
   };
 })();

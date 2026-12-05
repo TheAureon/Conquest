@@ -3,7 +3,7 @@
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const ctx = { console, Math, performance, Date };
 vm.createContext(ctx);
-for (const f of ['util', 'data', 'map', 'path', 'diplomacy', 'game', 'ai']) {
+for (const f of ['util', 'data', 'map', 'path', 'diplomacy', 'nation', 'game', 'ai']) {
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8') + `\n;globalThis.__${f}=1;`, ctx, { filename: f + '.js' });
 }
 const mins = +(process.argv[2] || 15), N = +(process.argv[3] || 6), mapArg = process.argv[4] || 'random', mode = process.argv[5] || 'conquest';

@@ -3,12 +3,12 @@
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const ctx = { console, Math, performance, Date };
 vm.createContext(ctx);
-for (const f of ['util', 'data', 'map', 'path', 'diplomacy', 'game', 'ai']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8'), ctx, { filename: f + '.js' });
+for (const f of ['util', 'data', 'map', 'path', 'diplomacy', 'nation', 'game', 'ai']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8'), ctx, { filename: f + '.js' });
 const [mins, N, mapArg, mode, seed] = [+(process.argv[2] || 10), +(process.argv[3] || 6), process.argv[4] || 'random', process.argv[5] || 'conquest', +(process.argv[6] || 7)];
 const players = []; const diffs = ['normal', 'hard', 'brutal', 'easy'];
 for (let i = 0; i < N; i++) players.push({ name: 'AI' + i, color: '#ffffff', type: 'ai', difficulty: diffs[i % 4] });
 const map = mapArg === 'random' ? { kind: 'random', size: 'medium', style: 'continents', villages: 'normal' } : mapArg.startsWith('r:') ? { kind: 'random', size: 'medium', style: mapArg.slice(2), villages: 'normal' } : { kind: 'preset', id: mapArg };
-ctx.cfg = { mode, map, players, startRes: 'normal', dipStart: 'neutral', alliances: true, territoryGoal: 50, peaceTime: 90, seed };
+ctx.cfg = { mode, map, players, startRes: 'normal', dipStart: 'neutral', alliances: true, territoryGoal: 50, peaceTime: 90, seed, nationRules: !!process.env.NATION };
 vm.runInContext(`
 const g = new Game(cfg); const issues = new Map();
 const flag = (k, msg) => { if (!issues.has(k)) issues.set(k, { n: 0, first: Util.fmtTime(g.time) + ' ' + msg }); issues.get(k).n++; };

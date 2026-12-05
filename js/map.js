@@ -185,7 +185,88 @@ const MapGen = (() => {
     ring: { name: 'The Ring', players: 8, size: '128x128', desc: 'Eight nations circle a mountain fortress with a treasure-filled crater.', make: theRing },
     archipelago: { name: 'Archipelago', players: 8, size: '128x128', desc: 'Island nations linked by shallow fords. Hover tanks and air rule here.', make: archipelago },
     highlands: { name: 'Highlands', players: 6, size: '112x112', desc: 'Six valleys walled by mountain ridges with narrow passes.', make: highlands },
+    world: { name: 'World', players: 8, size: '168x104', desc: 'A stylised Earth. Seven continents linked by straits and island chains.', make: world },
   };
+
+  // A stylised Earth: seven named continents (they become regional Ascensions under Nation rules).
+  function world() {
+    const W = 168, H = 104, m = newMap(W, H, T.DEEP);
+    m.name = 'World'; m.maxPlayers = 8;
+    const NAMES = ['North America', 'South America', 'Europe', 'Africa', 'Asia', 'Oceania', 'Arctic'];
+    // [region, cx, cy, rx, ry]
+    const B = [
+      [0, 30, 26, 19, 12], [0, 18, 18, 11, 7], [0, 40, 36, 10, 8], [0, 46, 45, 5, 4], [0, 50, 51, 3, 3], [0, 44, 17, 7, 6],
+      [1, 56, 61, 10, 9], [1, 58, 72, 7, 10], [1, 55, 85, 4, 8],
+      [2, 88, 25, 9, 7], [2, 97, 20, 8, 8], [2, 91, 13, 4, 5], [2, 80, 33, 4, 4], [2, 77, 21, 2.5, 3.5],
+      [3, 90, 51, 13, 10], [3, 97, 63, 9, 10], [3, 99, 75, 6, 6], [3, 110, 74, 2, 4],
+      [4, 120, 21, 22, 11], [4, 137, 29, 15, 11], [4, 114, 37, 9, 6], [4, 121, 45, 5, 7], [4, 136, 46, 5, 6], [4, 151, 30, 2.5, 5],
+      [5, 141, 76, 12, 8], [5, 157, 86, 2.5, 4], [5, 136, 60, 7, 2.5],
+      [6, 64, 9, 8, 5],
+    ];
+    const reg = new Int8Array(W * H).fill(-1);
+    const n1 = Util.valueNoise(61), n2 = Util.valueNoise(62), n3 = Util.valueNoise(63);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      let best = -9, br = -1;
+      for (const [r, cx, cy, rx, ry] of B) {
+        const v = 1 - Math.hypot((x - cx) / rx, (y - cy) / ry);
+        if (v > best) { best = v; br = r; }
+      }
+      const e = best + (Util.fbm(n1, x / 9, y / 9, 4) - 0.5) * 0.55;
+      const i = y * W + x;
+      if (e > 0.02) reg[i] = br;
+      let t;
+      if (e < -0.16) t = T.DEEP;
+      else if (e < 0.02) t = T.SHALLOW;
+      else if (e < 0.08) t = T.SAND;
+      else {
+        const moist = Util.fbm(n2, x / 12, y / 12, 3);
+        const desert = (br === 3 && y < 56) || (br === 4 && y > 30 && y < 42 && x < 120) || (br === 5 && x < 146);
+        if (y < 9 || y > 95) t = T.WASTE;
+        else if (desert) t = moist > 0.62 ? T.GRASS : T.WASTE;
+        else t = moist > 0.58 ? T.FOREST : moist < 0.3 ? T.WASTE : T.GRASS;
+        if (e > 0.45 && Util.fbm(n3, x / 7, y / 7, 3) > 0.6) t = T.HILL;
+      }
+      m.tiles[i] = t;
+    }
+    // mountain ranges
+    line(m, 16, 16, 28, 40, 2.2, T.HILL, isLand); line(m, 18, 20, 26, 36, 1.2, T.MOUNTAIN, isLand);      // western cordillera
+    line(m, 50, 56, 52, 88, 2, T.HILL, isLand); line(m, 51, 60, 52, 84, 1.1, T.MOUNTAIN, isLand);       // southern spine
+    line(m, 112, 40, 132, 38, 2.4, T.HILL, isLand); line(m, 115, 39, 129, 38, 1.2, T.MOUNTAIN, isLand); // roof of the world
+    line(m, 108, 12, 108, 30, 1.6, T.HILL, isLand);
+    line(m, 86, 30, 100, 30, 1.4, T.HILL, isLand);
+    // straits and land bridges so every continent can be reached on foot (fords) as well as by sea
+    const ford = (pts) => { for (let k = 0; k + 1 < pts.length; k++) line(m, pts[k][0], pts[k][1], pts[k + 1][0], pts[k + 1][1], 3, T.SHALLOW, (t) => t === T.DEEP); };
+    ford([[44, 17], [56, 10], [64, 9], [72, 12], [77, 20]]);          // north Atlantic island chain
+    ford([[50, 51], [54, 55]]);                                       // isthmus
+    ford([[80, 34], [82, 41]]);                                       // strait to Africa
+    ford([[103, 44], [110, 40]]);                                     // land bridge to Asia
+    ford([[136, 50], [136, 60], [140, 68]]);                          // island chain to Oceania
+    ford([[143, 28], [151, 30]]);                                     // eastern isles
+    ford([[64, 60], [82, 52]]);                                       // mid-Atlantic ridge
+    // spawn order keeps any player count spread out
+    m.spawns = [[28, 26], [134, 30], [92, 22], [57, 66], [96, 58], [141, 76], [114, 18], [40, 37]];
+    const rng = Util.rng(64);
+    const land = (x, y) => { const t = get(m, x, y); return isLand(t) && t !== T.HILL && get(m, x - 1, y - 1) !== T.DEEP && isLand(get(m, x - 1, y)) && isLand(get(m, x, y - 1)); };
+    for (let tries = 0; m.villages.length < 64 && tries < 8000; tries++) {
+      const x = rng.int(4, W - 5), y = rng.int(4, H - 5);
+      if (!land(x, y)) continue;
+      if (m.spawns.some(([a, b]) => Math.hypot(a - x, b - y) < 9)) continue;
+      if (m.villages.some(([a, b]) => Math.hypot(a - x, b - y) < 8)) continue;
+      m.villages.push([x, y]);
+    }
+    for (const [vx, vy] of m.villages) {
+      if (!rng.chance(0.45)) continue;
+      const a = rng() * Math.PI * 2, r = rng.range(2.5, 3.5);
+      m.deposits.push([Math.round(vx + Math.cos(a) * r), Math.round(vy + Math.sin(a) * r)]);
+    }
+    for (let k = 0, tries = 0; k < 22 && tries < 3000; tries++) {
+      const x = rng.int(3, W - 4), y = rng.int(3, H - 4);
+      if (!isLand(get(m, x, y)) || m.spawns.some(([a, b]) => Math.hypot(a - x, b - y) < 8) || m.deposits.some(([a, b]) => Math.hypot(a - x, b - y) < 5)) continue;
+      m.deposits.push([x, y]); k++;
+    }
+    m.regionGrid = reg; m.regionNames = NAMES;
+    return m;
+  }
 
   // ---------------------------------------------------------------- procedural
   const SIZES = { small: 80, medium: 112, large: 144, huge: 176 };

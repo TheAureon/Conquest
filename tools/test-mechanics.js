@@ -1,7 +1,7 @@
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const ctx = { console, Math, performance, Date };
 vm.createContext(ctx);
-for (const f of ['util', 'data', 'map', 'path', 'diplomacy', 'game', 'ai']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8'), ctx, { filename: f + '.js' });
+for (const f of ['util', 'data', 'map', 'path', 'diplomacy', 'nation', 'game', 'ai']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8'), ctx, { filename: f + '.js' });
 vm.runInContext(`
 const ok = (c, m) => console.log((c ? 'PASS ' : 'FAIL ') + m);
 const mk = (mode, map) => new Game({ mode, map: map || { kind: 'random', size: 'small', style: 'continents', villages: 'few' }, seed: 99,
@@ -115,4 +115,70 @@ const rr = n.cmdBuild(0, [boat.id], 'oilrig', sd.col, sd.row);
 ok(rr.ok, 'oil rig placed: ' + (rr.reason || 'ok'));
 run(n, 60);
 ok(rr.b && rr.b.built, 'builder boat built the oil rig (progress ' + (rr.b ? rr.b.progress.toFixed(2) : '-') + ')');
+
+// ---------------------------------------------------------------- Nation rules
+ok(g.nat === null, 'classic game has no nation rules');
+const mkN = (gov, n = 3) => { const ng = new Game({ mode: 'conquest', map: { kind: 'random', size: 'medium', style: 'continents', villages: 'many' }, seed: 7, nationRules: true,
+  players: Array.from({ length: n }, (_, i) => ({ name: 'N' + i, color: PLAYER_COLORS[i], type: 'human', gov: i === 0 ? gov : 'balanced' })), startRes: 'high', dipStart: 'war', alliances: true, peaceTime: 0 });
+  ng.ais = ng.ais.map(() => null); return ng; };
+let N = mkN('federation');
+ok(!!N.nat && N.players[0].nat.gov === 'federation', 'nation rules on, starting government applied');
+N.updateEconomy();
+const fedInc = N.players[0].incomeC, balInc = N.players[1].incomeC;
+ok(fedInc > balInc * 1.05, 'Federation earns more credits (' + fedInc.toFixed(2) + ' vs ' + balInc.toFixed(2) + ')');
+N.nat.setTax(1, 4); N.updateEconomy();
+ok(N.players[1].incomeC > balInc * 1.2, 'very high taxes raise income');
+run(N, 5);
+ok(N.players[1].nat.target < N.players[0].nat.target, 'high taxes lower target stability');
+// villages for city tests
+const villages = N.buildings.filter((b) => b.isCity && b.owner < 0);
+for (let k = 0; k < 3; k++) N.transferCity(villages[k], 0);
+for (let k = 3; k < 5; k++) N.transferCity(villages[k], 1);
+ok(N.players[0].nat.stab > 70, 'capturing raises stability');
+// capital move
+const oldCap = N.ent(N.players[0].capitalId), newCapId = villages[0].id, cr0 = N.players[0].credits;
+const mv = N.nat.moveCapital(0, newCapId);
+ok(mv.ok && N.ent(newCapId).capital && !oldCap.capital && N.players[0].credits === cr0 - NATION.capCost, 'capital moved for ' + NATION.capCost + ' credits');
+ok(!N.nat.canMoveCapital(0, oldCap.id).ok, 'capital move has a cooldown');
+// market
+const pr0 = N.nat.market.price, x0 = N.players[0].xenite;
+ok(N.nat.trade(0, 'buy', 200).ok && N.players[0].xenite === x0 + 200 && N.nat.market.price > pr0, 'buying xenite raises the price');
+const pr1 = N.nat.market.price;
+ok(N.nat.trade(0, 'sell', 200).ok && N.nat.market.price < pr1, 'selling xenite lowers the price');
+// government change
+ok(N.nat.setGov(0, 'junta') && !N.nat.setGov(0, 'dominion'), 'government changes, then cools down');
+// peace with a ceded city
+N.dip.lastProp.fill(-999);
+const give = villages[1].id;
+ok(N.dip.propose(0, 1, 'peace', { give }) === 'pending', 'peace terms proposed to a human');
+const prop = N.dip.proposals.find((q) => q.from === 0 && q.to === 1);
+N.dip.respond(prop.id, true);
+ok(N.dip.get(0, 1) === 'peace' && N.ent(give).owner === 1, 'peace accepted and the city was ceded');
+// puppet
+N.dip.set(0, 2, 'war'); N.dip.set(1, 2, 'neutral'); N.dip.lastProp.fill(-999);
+N.dip.propose(0, 2, 'peace', { puppet: 1 });
+N.dip.respond(N.dip.proposals.find((q) => q.from === 0 && q.to === 2).id, true);
+ok(N.nat.lordOf(2) === 0 && N.dip.get(0, 2) === 'alliance', 'rival became a puppet state');
+N.updateEconomy();
+ok(N.players[2].nat.tribute > 0, 'puppet pays tribute (' + N.players[2].nat.tribute.toFixed(2) + '/s)');
+ok(!N.dip.canDeclareWar(2, 1), 'puppets cannot declare their own wars');
+N.dip.set(0, 1, 'neutral'); N.dip.declareWar(0, 1);
+run(N, 1.2);
+ok(N.dip.get(2, 1) === 'war', 'puppet joins its overlords war');
+ok(N.nat.independence(2) && N.nat.lordOf(2) === -1 && N.dip.get(2, 0) === 'war', 'puppet can declare independence');
+// revolt
+const p1 = N.players[1];
+const before = N.buildings.filter((b) => !b.dead && b.isCity && b.owner === 1).length;
+p1.nat.stab = 0; N.nat.revolt(1);
+ok(N.buildings.filter((b) => !b.dead && b.isCity && b.owner === 1).length === before - 1, 'low stability: a city revolted');
+// gift + ascension
+for (const v of N.buildings.filter((b) => b.isCity && b.owner < 0).slice(0, 6)) N.transferCity(v, 0);
+N.updateEconomy();
+ok(N.nat.canAscend(0, 'commonwealth'), 'Commonwealth ascension available with 6+ cities');
+ok(N.nat.ascend(0, 'commonwealth') && /Commonwealth/.test(N.players[0].name) && N.players[0].stats.ascensions === 1, 'ascended: ' + N.players[0].name);
+// world map regions
+const W8 = new Game({ mode: 'conquest', map: { kind: 'preset', id: 'world' }, seed: 3, nationRules: true, players: Array.from({ length: 8 }, (_, i) => ({ name: 'W' + i, color: PLAYER_COLORS[i], type: 'ai', difficulty: 'normal' })), startRes: 'normal', dipStart: 'neutral', alliances: true, peaceTime: 0 });
+ok(W8.nat.regions.length >= 5, 'world map has regional ascensions: ' + W8.nat.regions.map((r) => r.name).join(', '));
+run(W8, 120);
+ok(W8.players.every((p) => p.alive && p.nat.stab >= 0 && p.nat.stab <= 100), 'world map with 8 AIs runs under nation rules');
 `, ctx);

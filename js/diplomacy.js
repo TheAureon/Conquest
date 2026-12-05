@@ -61,7 +61,20 @@ class Diplomacy {
 
   peaceLocked() { return this.g.time < (this.g.cfg.peaceTime || 0); }
 
+  // Nation rules: war on a puppet is war on its overlord; puppets cannot start wars of their own.
+  warTarget(a, b) {
+    const nat = this.g.nat;
+    if (!nat) return b;
+    const l = nat.lordOf(b);
+    return l >= 0 && l !== a ? l : b;
+  }
+
   canDeclareWar(a, b) {
+    const nat = this.g.nat;
+    if (nat) {
+      if (nat.isPuppet(a) || nat.lordOf(b) === a) return false;
+      b = this.warTarget(a, b);
+    }
     if (a === b || this.get(a, b) === 'war') return false;
     if (this.peaceLocked()) return false;
     return this.g.players[a].alive && this.g.players[b].alive;
@@ -69,9 +82,11 @@ class Diplomacy {
 
   declareWar(a, b, depth = 0) {
     if (!this.canDeclareWar(a, b)) return false;
+    b = this.warTarget(a, b);
     const prev = this.get(a, b);
     this.set(a, b, 'war');
     const g = this.g;
+    if (g.nat) { g.nat.onWar(a, b, prev); for (const s of g.nat.puppetsOf(b)) g.nat.syncPuppet(s); for (const s of g.nat.puppetsOf(a)) g.nat.syncPuppet(s); }
     if (prev === 'peace' || prev === 'alliance') {
       for (let o = 0; o < this.n; o++) if (o !== a) this.addOp(o, a, -15);
       this.addOp(b, a, -50);
@@ -99,6 +114,7 @@ class Diplomacy {
     this.set(a, b, 'peace');
     this.g.players[a].stats.peaces++; this.g.players[b].stats.peaces++;
     this.addOp(a, b, 10); this.addOp(b, a, 10);
+    if (this.g.nat) this.g.nat.onPeace(a, b);
     this.g.note(-1, `${this.name(a)} and ${this.name(b)} signed a peace treaty.`, 'good', null, true);
     this.g.emit({ t: 'sound', s: 'peace' });
     void prev;
@@ -114,6 +130,7 @@ class Diplomacy {
 
   breakAlliance(a, b) {
     if (this.get(a, b) !== 'alliance') return false;
+    if (this.g.nat && (this.g.nat.lordOf(a) === b || this.g.nat.lordOf(b) === a)) return false;
     this.set(a, b, 'peace');
     this.addOp(b, a, -15);
     this.g.note(-1, `${this.name(a)} ended their alliance with ${this.name(b)}.`, 'warn', null, true);
@@ -123,6 +140,7 @@ class Diplomacy {
   canPropose(from, to, kind) {
     const r = this.get(from, to);
     if (from === to || !this.g.players[to].alive || !this.g.players[from].alive) return false;
+    if (this.g.nat && (this.g.nat.isPuppet(from) || this.g.nat.isPuppet(to))) return false;
     if (kind === 'peace') return r === 'war' || r === 'neutral';
     if (kind === 'alliance') return this.g.cfg.alliances !== false && (r === 'neutral' || r === 'peace');
     return false;
@@ -132,29 +150,63 @@ class Diplomacy {
     return Math.max(0, 30 - (this.g.time - this.lastProp[from * this.n + to]));
   }
 
+  // Peace terms (Nation rules, only while at war): give = a city of `from` handed to `to`,
+  // take = a city of `to` handed to `from`, puppet 1 = `to` becomes a puppet of `from`, 2 = the reverse.
+  cityTradable(id, owner) {
+    const c = this.g.ent(id);
+    return !!(c && !c.dead && c.isCity && c.owner === owner && !c.capital && this.g.buildings.some((b) => b !== c && !b.dead && b.isCity && b.owner === owner));
+  }
+  termsValid(from, to, t) {
+    if (!t) return true;
+    if (!this.g.nat || this.get(from, to) !== 'war') return false;
+    if (t.give && !this.cityTradable(t.give, from)) return false;
+    if (t.take && !this.cityTradable(t.take, to)) return false;
+    return !!(t.give || t.take || t.puppet);
+  }
+  applyTerms(from, to, t) {
+    if (!t) return;
+    const g = this.g;
+    if (t.give) g.cedeCity(g.ent(t.give), to);
+    if (t.take) g.cedeCity(g.ent(t.take), from);
+    if (t.puppet === 1) g.nat.setPuppet(to, from);
+    if (t.puppet === 2) g.nat.setPuppet(from, to);
+  }
+  accept(from, to, kind, terms) {
+    if (kind === 'peace') { this.makePeace(from, to); this.applyTerms(from, to, terms); } else this.makeAlliance(from, to);
+  }
+
+  // Hand a city to a nation you are not at war with (Nation rules).
+  giftCity(from, to, id) {
+    if (!this.g.nat || this.get(from, to) === 'war' || !this.g.players[to].alive || !this.cityTradable(id, from)) return false;
+    this.g.cedeCity(this.g.ent(id), to);
+    this.addOp(to, from, 45);
+    return true;
+  }
+
   // Returns 'accepted' | 'declined' | 'pending' | 'invalid' | 'cooldown'
-  propose(from, to, kind) {
+  propose(from, to, kind, terms = null) {
     if (!this.canPropose(from, to, kind)) return 'invalid';
+    if (terms && (kind !== 'peace' || !this.termsValid(from, to, terms))) return 'invalid';
     if (this.proposalCooldown(from, to) > 0) return 'cooldown';
     this.lastProp[from * this.n + to] = this.g.time;
     const g = this.g;
     const target = g.players[to];
     if (target.isHuman) {
       if (this.proposals.some((p) => p.from === from && p.to === to)) return 'pending';
-      const p = { id: this.nextProp++, from, to, kind, expires: g.time + 30 };
+      const p = { id: this.nextProp++, from, to, kind, terms, expires: g.time + 30 };
       this.proposals.push(p);
       g.emit({ t: 'proposal', p });
       g.emit({ t: 'sound', s: 'alert' });
       return 'pending';
     }
     const ai = g.ais[to];
-    const ok = ai ? ai.evaluateProposal(from, kind) : false;
+    const ok = ai ? ai.evaluateProposal(from, kind, terms) : false;
     if (ok) {
-      if (kind === 'peace') this.makePeace(from, to); else this.makeAlliance(from, to);
+      this.accept(from, to, kind, terms);
       return 'accepted';
     }
     this.addOp(to, from, -2);
-    if (g.players[from].isHuman) g.note(from, `${this.name(to)} declined your ${kind === 'peace' ? 'peace treaty' : 'alliance'}.`, 'warn');
+    if (g.players[from].isHuman) g.note(from, `${this.name(to)} declined your ${kind === 'peace' ? (terms ? 'peace terms' : 'peace treaty') : 'alliance'}.`, 'warn');
     return 'declined';
   }
 
@@ -163,9 +215,9 @@ class Diplomacy {
     if (idx < 0) return;
     const p = this.proposals[idx];
     this.proposals.splice(idx, 1);
-    if (!this.canPropose(p.from, p.to, p.kind)) return;
+    if (!this.canPropose(p.from, p.to, p.kind) || !this.termsValid(p.from, p.to, p.terms)) return;
     if (accept) {
-      if (p.kind === 'peace') this.makePeace(p.from, p.to); else this.makeAlliance(p.from, p.to);
+      this.accept(p.from, p.to, p.kind, p.terms);
     } else {
       this.addOp(p.from, p.to, -8);
     }
