@@ -764,6 +764,22 @@ const UI = (() => {
     return false;
   }
 
+  // Retire (disband) units after a confirmation.
+  function retireUnits(units) {
+    const g = App.game, me = g.humanId;
+    units = units.filter((u) => !u.dead && u.owner === me);
+    if (!units.length) return;
+    const all = units.concat(units.flatMap((u) => u.cargo || []));
+    const back = all.reduce((t, u) => { t.c += u.def.cost.c * 0.25; t.x += (u.def.cost.x || 0) * 0.25; return t; }, { c: 0, x: 0 });
+    const pop = all.reduce((t, u) => t + u.def.pop, 0);
+    const aboard = all.length - units.length;
+    const what = units.length === 1 ? `your <b>${esc(units[0].def.name)}</b>` : `<b>${units.length} units</b>`;
+    confirm(`Retire ${what}${aboard ? ` and the ${aboard} unit${aboard > 1 ? 's' : ''} aboard` : ''}?<br><br>Frees ${pop} population and refunds ${ic('credits')}${Math.floor(back.c)}${back.x >= 1 ? ` ${ic('xenite')}${Math.floor(back.x)}` : ''} (25%).`, () => {
+      const n = g.cmdRetire(me, units.map((u) => u.id));
+      if (n) { Sound.play('click'); flashHint(`Retired ${n} unit${n > 1 ? 's' : ''}`, 1.5); }
+    }, 'Retire');
+  }
+
   // ---------------------------------------------------------------- selection actions (Stop, Grow, Unload…)
   let selActions = [];
   function buildSelActions(sel) {
@@ -780,6 +796,7 @@ const UI = (() => {
         if (!g.cmdUnload(me, transports.map((t) => t.id))) { flashHint('No room to unload here — move next to open land'); Sound.play('error'); } else Sound.play('move');
       } });
       if (units.some((u) => u.def.builder)) acts.push({ icon: 'repair', label: 'Repair', title: 'Click a damaged or unfinished building to repair or help build it', action: () => inp.setMode('repair') });
+      acts.push({ icon: 'trash', label: 'Retire', title: 'Disband the selected units (Delete): frees their population and refunds 25% of their cost', action: () => retireUnits(units) });
       return acts;
     }
     // several cities selected: grow them all at once
@@ -1758,7 +1775,7 @@ const UI = (() => {
   return {
     init, showScreen, onGameStart, openCareer, renderBadge, update, onEvent, cardKey, flashHint, setHint, note, settings,
     openResearch, openDiplomacy, openNation, openPause, openHelp, closeModal, isModalOpen, getModalKind, confirm,
-    resetCard: () => { cardSig = ''; selSig = null; },
+    resetCard: () => { cardSig = ''; selSig = null; }, retireUnits,
     selectMenuOpen, toggleSelectMenu,
   };
 })();

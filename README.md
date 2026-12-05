@@ -37,6 +37,7 @@ Open `index.html` in a modern browser with WebGL. There's no build step, no inst
   - In Territory mode you build inside your hexagon borders.
 - **Training**: click a unit in the build bar and it's trained at the building you have selected (the least busy one if you selected several). With no producer selected, it goes to your least-busy building that makes it.
 - **Commanding**: select units (drag a box), then **left-click** the ground to move or an enemy to attack. Units fight anything they meet on the way. Right-click works too.
+- **Retire**: select units and press **Retire** (or `Delete`) to disband them. They free their population and refund 25% of their cost, and units aboard a retired transport go with it. Retiring doesn't count as a loss.
 - **Select all**: the **Select** button (or the `` ` `` key) opens a menu to grab everything of a kind at once: all units, army, idle units, ground units, infantry, vehicles, naval, air, builders, transports; all buildings, cities, production buildings, defenses, walls/gates/ramps, economy; or any single unit or building type you own. Click a group to select it (Shift+click adds to your selection); "Only on screen" limits it to what you can see. All other keys (WASD, Z, Q/E…) keep working as usual while the menu is open. `Ctrl+A` selects all units.
 - **Economy**:
   - **Credits** come from cities, Farms, Gold Mines (on gold deposits) and trade with your treaty partners.

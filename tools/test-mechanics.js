@@ -293,6 +293,18 @@ ok(back && back.type === 'wall' && back.built, 'cancelling an unfinished wall to
   P.updateEconomy();
   ok(k === 30 && P.players[0].popCap > 200, 'population cap keeps growing past 200 with more depots (' + P.players[0].popCap + ')');
 }
+// retire units
+{
+  const Q = mk('conquest'); Q.ais = [null, null];
+  const pl = Q.players[0], c0 = pl.credits, pop0 = pl.popUnits, ex0 = Q.nat ? 0 : 0;
+  const tr = Q.spawnUnit('transporter', 0, 100, 100), rf = Q.spawnUnit('rifleman', 0, 100, 100);
+  Q.loadUnit(tr, rf); Q.cleanup();
+  const popWith = pl.popUnits, losses = pl.stats.losses;
+  const n = Q.cmdRetire(0, [tr.id]); Q.cleanup();
+  ok(n === 2 && pl.popUnits === pop0 && tr.dead && rf.dead && !Q.units.includes(tr), 'retiring a transport retires it and the units aboard, freeing their population');
+  ok(Math.abs(pl.credits - c0 - (120 + 60) * 0.25) < 0.01 && pl.stats.losses === losses, 'retiring refunds 25% and does not count as a loss');
+  ok(Q.cmdRetire(1, [Q.units.find((u) => u.owner === 0).id]) === 0, 'you cannot retire units of another nation');
+}
 // water
 ok(TERRAIN[T.SHALLOW].ground === 0 && TERRAIN[T.FORD].ground > 0 && !TERRAIN[T.FORD].land, 'shallow water is not walkable; fords are (and count as water for harbors)');
 for (const style of ['continents', 'lakes', 'highlands', 'islands']) {

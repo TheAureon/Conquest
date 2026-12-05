@@ -365,6 +365,8 @@ class Input {
     if (k === ']' || k === '.') { this.r.rotate(Math.PI / 8); return; }
     if (k === 'Backspace') { this.r.cam.yaw = 0; this.r.cam.dist = 22; this.r.updateCamera(); return; }
     if (k === 'Delete') {
+      const us = this.ownSel().filter((u) => u.kind === 'unit');
+      if (us.length) { UI.retireUnits(us); return; }
       const bl = this.ownSel().filter((b) => b.kind === 'building' && !b.isCity);
       if (bl.length) UI.confirm(`Demolish ${bl.length} building(s)?`, () => { for (const b of bl) g.cmdDemolish(g.humanId, b.id); });
       return;

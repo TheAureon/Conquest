@@ -597,6 +597,24 @@ class Game {
     }
   }
 
+  // Retire (disband) units: they leave the field, free their population and refund a quarter of their cost.
+  // Units aboard a retired transport retire with it. Not counted as losses (no war exhaustion).
+  cmdRetire(pid, ids) {
+    let n = 0;
+    const p = this.players[pid];
+    const out = (u) => {
+      u.dead = true; u.hp = 0; this.deadFlag = true; n++;
+      p.popUnits -= u.def.pop;
+      this.refund(pid, u.def.cost, 0.25);
+    };
+    for (const u of this.ownedUnits(pid, ids)) {
+      if (u.cargo) { for (const c of u.cargo) out(c); u.cargo = []; }
+      out(u);
+      this.emit({ t: 'fx', fx: 'capture', x: u.x, y: u.y, owner: pid });
+    }
+    return n;
+  }
+
   cmdHold(pid, ids) {
     for (const u of this.ownedUnits(pid, ids)) {
       u.order = { type: 'hold' }; u.path = null; u.pathPending = false; u.target = null;
