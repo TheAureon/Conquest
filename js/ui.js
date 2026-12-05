@@ -782,6 +782,23 @@ const UI = (() => {
       if (units.some((u) => u.def.builder)) acts.push({ icon: 'repair', label: 'Repair', title: 'Click a damaged or unfinished building to repair or help build it', action: () => inp.setMode('repair') });
       return acts;
     }
+    // several cities selected: grow them all at once
+    const cities = own.filter((e) => e.isCity);
+    if (cities.length > 1) {
+      const can = cities.filter((c) => g.growable(me, c));
+      const cost = can.reduce((t, c) => { const k = g.upgradeInfo(c).cost; t.c += k.c; t.x += k.x || 0; return t; }, { c: 0, x: 0 });
+      const cheapest = can.length ? Math.min(...can.map((c) => g.upgradeInfo(c).cost.c)) : 0;
+      const p = g.players[me];
+      acts.push({ icon: 'upgrade', key: 'U', primary: true, label: `Grow all (${can.length})`, cost, disabled: !can.length || p.credits < cheapest,
+        title: can.length ? `Grow every selected city that can grow (${can.length} of ${cities.length}), cheapest first, as far as your resources go.` : 'None of these cities can grow right now (max level, already growing, or research needed).',
+        action: () => {
+          const r = g.cmdUpgradeMany(me, cities.map((c) => c.id));
+          if (!r.n) { flashHint('Not enough resources to grow any of them'); Sound.play('error'); return; }
+          Sound.play('build');
+          flashHint(r.n < r.of ? `Growing ${r.n} of ${r.of} cities — not enough resources for the rest` : `Growing ${r.n} cit${r.n > 1 ? 'ies' : 'y'}`, 2);
+        } });
+      return acts;
+    }
     const b = own[0];
     if (!b.built) { acts.push({ icon: 'cancel', label: 'Cancel', title: 'Stop building and get 75% back', action: () => g.cmdDemolish(me, b.id) }); return acts; }
     if (b.isCity) {
@@ -1099,7 +1116,7 @@ const UI = (() => {
       <p class="help-intro"><b>GSCD — Glory, Supremacy, Conquest, Domination.</b> Grow your nation by capturing villages, growing cities, researching technology and outplaying rivals with diplomacy and force.</p>
       <div class="help-grid">
         ${card('credits', 'Earn resources', '<b class="c">Credits</b> come from your cities and from every peace treaty or alliance. <b class="x">Xenite</b> comes from Extractors built on purple crystals inside your borders.')}
-        ${card('city', 'Grow your cities', 'Cities pay income and support your army. Click one and press <b>Grow</b> (<kbd>U</kbd>) — up to level 5. You can build anywhere near your cities and buildings.')}
+        ${card('city', 'Grow your cities', 'Cities pay income and support your army. Click one and press <b>Grow</b> (<kbd>U</kbd>) — up to level 5. Select several (or all of them from the Select menu) and press <b>Grow all</b> to grow them together. You can build anywhere near your cities and buildings.')}
         ${card('flag', 'Capture villages', 'Drag a box around your soldiers, then click a grey village. They capture it by standing next to it. Enemy cities must be bombarded below 25% HP first.')}
         ${card('build', 'Build & train', 'Use the build bar at the bottom right. Click a building, then click where it goes — your nearest free Engineer goes and builds it. Train more Engineers at a city to build faster. Click a unit to train it at your nearest building.')}
         ${card('diplomacy', 'Make friends — or enemies', 'Everyone starts Neutral. Offer Peace for trade income, form Alliances to win together, or declare War. Breaking a treaty angers everyone.')}

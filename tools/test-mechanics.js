@@ -271,6 +271,19 @@ ok(back && back.type === 'wall' && back.built, 'cancelling an unfinished wall to
   const endT = tp && tp[tp.length - 1];
   ok(!endT || endT[0] !== wx || endT[1] !== wy, 'tanks cannot go onto walls');
 }
+// grow all selected cities
+{
+  const U = mk('conquest'); U.ais = [null, null];
+  const vs = U.buildings.filter((b) => b.isCity && b.owner < 0).slice(0, 3);
+  for (const v of vs) U.transferCity(v, 0);
+  const cs = U.buildings.filter((b) => b.isCity && b.owner === 0);
+  U.players[0].credits = 450; U.players[0].xenite = 0;
+  const r = U.cmdUpgradeMany(0, cs.map((c) => c.id));
+  ok(r.n === 2 && r.of === cs.length && U.players[0].credits === 50, 'Grow all: grows the cheapest cities first as far as the money goes (' + r.n + ' of ' + r.of + ')');
+  U.players[0].credits = 9999; U.players[0].xenite = 999;
+  const r2 = U.cmdUpgradeMany(0, cs.map((c) => c.id));
+  ok(cs.every((c) => c.upgrade || !U.upgradeInfo(c)), 'Grow all: with enough money every selected city grows (' + r2.n + ' more)');
+}
 // water
 ok(TERRAIN[T.SHALLOW].ground === 0 && TERRAIN[T.FORD].ground > 0 && !TERRAIN[T.FORD].land, 'shallow water is not walkable; fords are (and count as water for harbors)');
 for (const style of ['continents', 'lakes', 'highlands', 'islands']) {

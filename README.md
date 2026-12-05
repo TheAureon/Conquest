@@ -28,7 +28,7 @@ Open `index.html` in a modern browser with WebGL. There's no build step, no inst
 
 ## Core concepts
 
-- **Cities** generate Credits, support population and claim territory. You can grow them to level 5 for more income, a bigger radius, more HP and defensive guns.
+- **Cities** generate Credits, support population and claim territory. You can grow them to level 5 for more income, a bigger radius, more HP and defensive guns. Select several cities (for example Select → Cities) and press **Grow all** (`U`) to grow every one that can, cheapest first, as far as your resources go.
 - **Villages** (grey) are neutral. Walk ground units next to one to capture it. Engineers capture twice as fast.
 - **Enemy cities** must first be bombarded below 25% HP. Then infantry can walk in and capture them.
 - **Building (Mini Empires-style)**:

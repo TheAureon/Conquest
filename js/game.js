@@ -797,6 +797,19 @@ class Game {
     return { ok: true };
   }
 
+  // Grow several cities at once, cheapest first, as far as the money goes. Returns how many started.
+  growable(pid, c) {
+    const nx = this.upgradeInfo(c);
+    return !!nx && !c.dead && c.isCity && c.owner === pid && !c.upgrade && (!nx.tech || this.has(pid, nx.tech));
+  }
+  cmdUpgradeMany(pid, ids) {
+    const list = ids.map((id) => this.ent(id)).filter((c) => c && this.growable(pid, c));
+    list.sort((a, b) => this.upgradeInfo(a).cost.c - this.upgradeInfo(b).cost.c);
+    let n = 0;
+    for (const c of list) if (this.cmdUpgrade(pid, c.id).ok) n++;
+    return { n, of: list.length };
+  }
+
   cmdRally(pid, bId, x, y) {
     const b = this.ent(bId);
     if (b && b.owner === pid) b.rally = { x, y };
