@@ -512,6 +512,16 @@ details.world summary { cursor: pointer; color: var(--accent); font-weight: 600;
 .tb-res { min-width: 0; flex-shrink: 1; overflow: hidden; } /* resources give way before the buttons do */
 .rval { white-space: nowrap; }
 #orb-label { white-space: nowrap; }
+/* compact steps set by fitTopbar() when the resources would not fit */
+#topbar.tb-c1 .rval em { display: none; }
+#topbar.tb-c2 .rlab { display: none; }
+#topbar.tb-c3 .res { min-width: 0; padding: 3px 7px 3px 5px; gap: 5px; }
+#topbar.tb-c3 .res .ri { width: 24px; height: 24px; }
+#topbar.tb-c3 .tb-res { gap: 4px; }
+#topbar.tb-c4 .tbtn .tlabel, #topbar.tb-c4 .tbtn kbd, #topbar.tb-c4 .tb-brand { display: none; }
+#topbar.tb-c4 { gap: 5px; }
+#topbar.tb-c5 .tb-time, #topbar.tb-c5 #orb-label { display: none; }
+#topbar.tb-c5 .tbtn { padding: 0 7px; }
 @media (max-width: 1560px) {
   .tb-brand { display: none; }
   .tbtn kbd { display: none; }

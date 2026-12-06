@@ -421,6 +421,7 @@ const UI = (() => {
       }
     }
     $('#r-time').textContent = Util.fmtTime(g.time);
+    fitTopbar();
     document.querySelectorAll('[data-speed]').forEach((b) => b.classList.toggle('active', +b.dataset.speed === App.speed));
     $('#dip-badge').classList.toggle('hidden', !g.dip.proposals.some((pr) => pr.to === me));
     updateBanner();
@@ -625,6 +626,20 @@ const UI = (() => {
   }
   function hideTip() { $('#tooltip').classList.add('hidden'); tipSlot = -1; }
 
+  // The top bar compacts itself step by step (incomes, labels, padding, button text) instead of
+  // letting the last resource boxes get cut off when the numbers grow or the window is narrow.
+  let tbLevel = 0, tbRelax = 0;
+  const TB_MAX = 5;
+  function fitTopbar() {
+    const bar = $('#topbar'), res = bar && bar.querySelector('.tb-res');
+    if (!res || !res.offsetWidth) return;
+    const over = () => res.scrollWidth > res.clientWidth + 1 || bar.scrollWidth > bar.clientWidth + 1;
+    const set = (l) => { for (let i = 1; i <= TB_MAX; i++) bar.classList.toggle('tb-c' + i, i <= l); tbLevel = l; };
+    while (over() && tbLevel < TB_MAX) set(tbLevel + 1);
+    if (tbLevel > 0 && (tbRelax += 1) >= 15) { // now and then, check whether there is room again
+      tbRelax = 0; const l = tbLevel; set(l - 1); if (over()) set(l);
+    }
+  }
   function updateHoverTip() {
     const g = App.game, inp = App.input, el = $('#hovertip');
     const e = inp.hover;
