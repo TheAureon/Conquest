@@ -422,6 +422,7 @@ const UI = (() => {
     }
     $('#r-time').textContent = Util.fmtTime(g.time);
     fitTopbar();
+    fitNotes();
     document.querySelectorAll('[data-speed]').forEach((b) => b.classList.toggle('active', +b.dataset.speed === App.speed));
     $('#dip-badge').classList.toggle('hidden', !g.dip.proposals.some((pr) => pr.to === me));
     updateBanner();
@@ -564,6 +565,18 @@ const UI = (() => {
     $('#notes').prepend(el);
     notes.push({ el, t: world ? 7 : 9 });
     while (notes.length > 5) { const n = notes.shift(); n.el.remove(); }
+  }
+
+  // alerts stack upward from above the minimap: the older ones are hidden while they would cover the Next Steps panel
+  function fitNotes() {
+    const box = $('#notes'), gd = $('#guide');
+    if (!box) return;
+    const lim = gd && gd.offsetHeight ? gd.getBoundingClientRect().bottom + 6 : 58;
+    let full = false;
+    for (const el of box.children) { // newest first (it sits at the bottom)
+      el.style.display = '';
+      if (full || el.getBoundingClientRect().top < lim) { full = true; el.style.display = 'none'; }
+    }
   }
 
   function flashHint(text, t = 2.5) {
