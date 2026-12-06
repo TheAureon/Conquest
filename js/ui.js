@@ -1737,7 +1737,7 @@ const UI = (() => {
       h += '<h3 class="sect">Level rewards</h3><div class="road">';
       const byLv = new Map();
       for (const [lv, k, id] of Progress.UNLOCKS) { if (!byLv.has(lv)) byLv.set(lv, []); byLv.get(lv).push(Progress.unlockLabel(k, id)); }
-      for (const [lv, items] of byLv) {
+      for (const [lv, items] of [...byLv].sort((x, y) => x[0] - y[0])) {
         const got = lp.level >= lv;
         h += `<div class="road-step ${got ? 'got' : ''}"><div class="road-lv">${got ? ic('check') : ''}LV ${lv}<small>${Progress.rankOf(lv)}</small></div><div class="road-items">${items.map((t) => `<span>${esc(t)}</span>`).join('')}</div></div>`;
       }
@@ -1872,7 +1872,7 @@ const UI = (() => {
   function nextUnlockHtml(lvl) {
     const nxt = Progress.UNLOCKS.filter(([lv]) => lv > lvl);
     if (!nxt.length) return `<small>Every level reward unlocked</small>`;
-    const lv = nxt[0][0];
+    const lv = Math.min(...nxt.map((u) => u[0])); // the list is not in level order
     return `<small>Next at level ${lv}</small>${nxt.filter((u) => u[0] === lv).map(([, k, id]) => `<span>${esc(Progress.unlockLabel(k, id))}</span>`).join('')}`;
   }
 
