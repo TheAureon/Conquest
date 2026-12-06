@@ -1172,7 +1172,10 @@ const UI = (() => {
     const g = App.game;
     $('#p-surrender').disabled = !g || g.humanDefeated || g.over;
     $('#p-surrender').onclick = () => confirm('Surrender? Your cities will become neutral villages.', () => { App.game.humanSurrendered = true; App.game.surrender(App.game.humanId); }, 'Surrender');
-    $('#p-quit').onclick = () => confirm('Quit to the main menu? This game will be lost.', () => App.toMenu(), 'Quit');
+    // once the game is decided (or you were knocked out and are only watching) the results are already saved
+    $('#p-quit').onclick = () => (g && (g.over || g.humanDefeated) ? App.toMenu()
+      : confirm('Quit to the main menu? This game will be lost.', () => App.toMenu(), 'Quit'));
+    if (g && (g.over || g.humanDefeated)) $('#p-quit').innerHTML = ic('close') + 'End Game (results saved)';
   }
 
   function openSettings(inGame) {
