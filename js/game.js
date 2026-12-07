@@ -1263,6 +1263,7 @@ class Game {
     this.emit({ t: 'sound', s: 'orbitalBoom', x: c.x, y: c.y });
     this.note(-1, `${this.players[att].name} destroyed the Core of ${this.players[loser].name}!`, loser === this.humanId ? 'bad' : att === this.humanId ? 'good' : 'info', { x: c.x, y: c.y }, true);
     this.players[att].stats.captured++;
+    this.emit({ t: 'coreDestroyed', x: c.x, y: c.y, att, loser });
     this.surrender(loser);
   }
 
@@ -1282,6 +1283,7 @@ class Game {
       const big = e.def.armor === 'heavy' || e.air;
       this.emit({ t: 'fx', fx: e.def.armor === 'inf' ? 'death' : 'explosion', x: e.x, y: e.y, size: big ? 1.6 : 1, owner: e.owner, air: e.air });
       if (e.def.armor !== 'inf') this.emit({ t: 'sound', s: big ? 'bigboom' : 'boom', x: e.x, y: e.y });
+      this.emit({ t: 'killed', x: e.x, y: e.y, owner: e.owner, killer, unit: true, big, name: e.def.name });
     } else {
       if (!e.def.mine) this.markFootprint(e, false);
       this.zoneDirty = true;
@@ -1291,6 +1293,7 @@ class Game {
       this.emit({ t: 'fx', fx: 'explosion', x: e.x, y: e.y, size: 1.5 + e.size, owner: e.owner });
       this.emit({ t: 'fx', fx: 'rubble', x: e.x, y: e.y, size: e.size });
       this.emit({ t: 'sound', s: 'bigboom', x: e.x, y: e.y });
+      if (killer >= 0) this.emit({ t: 'killed', x: e.x, y: e.y, owner: e.owner, killer, unit: false, big: !e.def.wall, name: e.def.name });
       if (e.owner === this.humanId && killer >= 0) this.note(this.humanId, `Our ${e.def.name} was destroyed.`, 'bad', { x: e.x, y: e.y });
       if (this.nat && killer >= 0 && killer !== e.owner && !e.def.wall) this.nat.victory(killer, 0.4);
       this.terrDirty = this.terrDirty || !!e.def.onDeposit;
@@ -1473,6 +1476,7 @@ class Game {
     this.zoneDirty = true;
     const p = this.players[b.owner];
     p.stats.built++;
+    this.emit({ t: 'fx', fx: 'built', x: b.x, y: b.y, size: b.size, owner: b.owner, name: b.def.name, wall: !!(b.def.wall || b.def.mine) });
     if (b.owner === this.humanId && !b.def.wall && !b.def.mine) {
       this.note(this.humanId, `${b.def.name} complete.`, 'good', { x: b.x, y: b.y });
       this.emit({ t: 'sound', s: 'complete' });
@@ -1617,7 +1621,7 @@ class Game {
         const old = c.maxHp; c.maxHp = this.cityMaxHp(c); c.hp += c.maxHp - old;
         this.terrDirty = true; this.ecoT = 0;
         if (c.owner === this.humanId) { this.note(c.owner, `${c.name} grew to level ${c.level}!`, 'good', { x: c.x, y: c.y }); this.emit({ t: 'sound', s: 'complete' }); }
-        this.emit({ t: 'fx', fx: 'levelup', x: c.x, y: c.y, owner: c.owner });
+        this.emit({ t: 'fx', fx: 'levelup', x: c.x, y: c.y, owner: c.owner, level: c.level });
       }
     }
     c.capT -= dt;

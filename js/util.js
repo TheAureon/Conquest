@@ -110,6 +110,8 @@ const Util = (() => {
 
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
   const lerp = (a, b, t) => a + (b - a) * t;
+  // ease-out with overshoot: 0 → ~1.1 → 1 (for pop-in animations)
+  const backOut = (t, s = 1.70158) => { const u = t - 1; return 1 + (s + 1) * u * u * u + s * u * u; };
   const dist = (ax, ay, bx, by) => Math.hypot(ax - bx, ay - by);
 
   function angleDiff(a, b) {
@@ -214,7 +216,7 @@ const Util = (() => {
     }
   }
 
-  return { rng, hash2, valueNoise, fbm, clamp, lerp, dist, angleDiff, turnTo, fmtTime, fmt, short, rate, Heap, SpatialHash };
+  return { rng, hash2, valueNoise, fbm, clamp, lerp, backOut, dist, angleDiff, turnTo, fmtTime, fmt, short, rate, Heap, SpatialHash };
 })();
 
 const Color = (() => {
