@@ -5,7 +5,7 @@ const UI = (() => {
   let App = null;
   const $ = (s) => document.querySelector(s);
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  const settings = { master: 0.7, sfx: 0.8, ui: 0.8, edgeScroll: true, scrollSpeed: 1, alwaysBars: false, shadows: true, showGuide: true, sbCollapsed: false, leftCommand: true };
+  const settings = { master: 0.7, sfx: 0.8, ui: 0.8, edgeScroll: true, scrollSpeed: 1, alwaysBars: false, shadows: true, showGuide: true, sbCollapsed: false, leftCommand: true, shake: true };
   let modalKind = null, modalRefresh = null, modalPaused = false;
   let cardSlots = [], cardSig = '', selSig = null, hudT = 0, sbT = 0, notes = [], tipSlot = -1;
   let hintT = 0, guideDone = new Set(), guideSig = '';
@@ -393,9 +393,9 @@ const UI = (() => {
     document.body.classList.toggle('spectating', !!g.humanDefeated);
     const me = g.humanId, p = g.players[me];
     if (p) {
-      $('#r-credits').textContent = Util.short(p.credits);
+      Juice.num($('#r-credits'), p.credits);
       $('#r-cinc').textContent = '+' + Util.rate(p.incomeC) + '/s';
-      $('#r-xenite').textContent = Util.short(p.xenite);
+      Juice.num($('#r-xenite'), p.xenite);
       $('#r-xinc').textContent = '+' + Util.rate(p.incomeX) + '/s';
       const pu = g.popUsed(me);
       $('#r-pop').textContent = Util.short(pu) + ' / ' + Util.short(p.popCap);
@@ -1204,6 +1204,7 @@ const UI = (() => {
       ${tog('s-left', 'Left-click gives orders', settings.leftCommand !== false, 'With units selected, left-click the ground or an enemy to command them (Mini Empires style). Right-click always works.')}
       ${tog('s-edge', 'Edge scrolling', settings.edgeScroll, 'Move the camera when the mouse touches the screen edge')}
       ${tog('s-shadows', 'Shadows', settings.shadows !== false, 'Turn off for better performance')}
+      ${tog('s-shake', 'Screen shake & flashes', settings.shake !== false, 'Camera shake on explosions and screen flashes on big moments')}
       ${tog('s-bars', 'Always show health bars', settings.alwaysBars, 'Otherwise only damaged or selected units show them')}
       ${tog('s-guide', 'Show "Next steps" guide', settings.showGuide, 'Beginner checklist in the top-left corner')}
       <h3 class="sect">Career</h3>
@@ -1215,6 +1216,7 @@ const UI = (() => {
     bind('s-master', 'master'); bind('s-sfx', 'sfx'); bind('s-ui', 'ui'); bind('s-scroll', 'scrollSpeed');
     $('#s-edge').onchange = (e) => { settings.edgeScroll = e.target.checked; saveSettings(); };
     $('#s-left').onchange = (e) => { settings.leftCommand = e.target.checked; saveSettings(); };
+    $('#s-shake').onchange = (e) => { settings.shake = e.target.checked; saveSettings(); if (App.renderer && !App.demo) App.renderer.shakeScale = settings.shake ? 1 : 0; };
     $('#s-bars').onchange = (e) => { settings.alwaysBars = e.target.checked; saveSettings(); };
     $('#s-shadows').onchange = (e) => { settings.shadows = e.target.checked; saveSettings(); };
     $('#s-guide').onchange = (e) => { settings.showGuide = e.target.checked; saveSettings(); guideSig = ''; };

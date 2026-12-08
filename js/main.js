@@ -30,6 +30,7 @@ const App = {
     });
     this.demo = true;
     this.renderer.setGame(this.game);
+    this.renderer.shakeScale = 0.3; // keep the menu backdrop calm
     this.renderer.cam.dist = 30; this.renderer.cam.yaw = 0;
     this.renderer.centerOn(this.game.W * TILE / 2, this.game.H * TILE / 2);
     this.demoT = 0;
@@ -49,6 +50,8 @@ const App = {
     }
     this.demo = false;
     this.renderer.setGame(this.game);
+    this.renderer.shakeScale = UI.settings.shake === false ? 0 : 1;
+    Juice.ensureDom(); Juice.reset();
     this.input.reset();
     this.speed = 1; this.pauseCount = 0; this.acc = 0; this.lastAlert = null;
     this.renderer.cam.dist = 22; this.renderer.cam.yaw = 0;
@@ -75,7 +78,7 @@ const App = {
     this.last = ts;
     const g = this.game;
     if (g) {
-      const eff = this.demo ? (document.getElementById('setup').classList.contains('hidden') ? 1 : 0) : this.pauseCount > 0 ? 0 : this.speed;
+      const eff = this.demo ? (document.getElementById('setup').classList.contains('hidden') ? 1 : 0) : this.pauseCount > 0 ? 0 : this.speed * Juice.timeScale();
       this.acc += dt * eff;
       let steps = 0;
       while (this.acc >= STEP && steps < 12) { g.update(STEP); this.acc -= STEP; steps++; }
@@ -84,7 +87,7 @@ const App = {
         this.renderer.onEvent(e);
         if (this.demo) continue;
         if (e.t === 'sound') Sound.play(e.s, e.x, e.y);
-        else UI.onEvent(e);
+        else { UI.onEvent(e); Juice.onEvent(e, this); }
       }
       g.events.length = 0;
       if (this.demo) {
@@ -97,7 +100,7 @@ const App = {
       // the setup screen covers the whole view: don't spend time rendering the demo battle behind it
       const hidden = this.demo && !document.getElementById('setup').classList.contains('hidden');
       if (!hidden) this.renderer.render(eff ? dt * Math.min(eff, 1.5) : 0, this.input.uiState());
-      if (!this.demo) UI.update(dt);
+      if (!this.demo) { UI.update(dt); Juice.update(this.pauseCount > 0 ? 0 : dt); }
     }
     requestAnimationFrame((t) => this.loop(t));
   },

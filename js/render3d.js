@@ -250,6 +250,7 @@ class Renderer {
     for (const p of [...this.selPool, ...this.markPool, ...this.scorchPool]) this.scene.remove(p.mesh || p);
     this.selPool = []; this.markPool = []; this.scorchPool = [];
     this.particles = []; this.tracers = []; this.marks = []; this.scorches = []; this.warnings = []; this.beams = []; this.pings = [];
+    this.floaters = []; this.popAt = new Map(); this.shake = 0;
     this.world = new THREE.Group();
     this.scene.add(this.world);
     const W = g.W, H = g.H;
@@ -609,6 +610,16 @@ class Renderer {
       else if (u.mcls === 'foot') y += this.climbAt(u);
       gr.position.set(x, y, z);
       gr.rotation.y = -u.angle;
+      // juice: new units pop in with an overshoot, and get squashed for a moment when hit
+      let sx = 1, sy = 1;
+      const born = this.popAt.get(u.id);
+      if (born !== undefined) {
+        const k = (t - born) / 0.35;
+        if (k >= 1 || k < 0) this.popAt.delete(u.id); else sx = sy = Util.backOut(k);
+      }
+      const hk = t - (u.lastHit ?? -9);
+      if (hk >= 0 && hk < 0.14) { const q = 1 - hk / 0.14; sx *= 1 + 0.16 * q; sy *= 1 - 0.18 * q; }
+      gr.scale.set(sx, sy, sx);
       if (r.parts.turret) r.parts.turret.rotation.y = -((u.def.turret ? u.tAngle : u.angle) - u.angle);
       if (r.parts.rotor) r.parts.rotor.rotation.y = t * 25;
       if (u.type === 'titan' && r.parts.inner) r.parts.inner.position.y = u.moving ? Math.abs(Math.sin(t * 5)) * 0.05 : 0;
@@ -645,10 +656,15 @@ class Renderer {
       }
       const built = b.built;
       if (r.built !== built) {
+        if (built && r.placed && r.built === false) r.popT = t; // finished while we watched: pop
         r.built = built;
         gr.traverse((o) => { if (o.isMesh && o.material === (built ? this.matBuild : this.matBody)) o.material = built ? this.matBody : this.matBuild; });
       }
-      gr.scale.y = built ? 1 : Math.max(0.06, b.progress);
+      let bs = 1;
+      if (r.popT !== undefined) { const k = (t - r.popT) / 0.45; if (k >= 1 || k < 0) r.popT = undefined; else bs = 0.75 + 0.25 * Util.backOut(k, 2.6); }
+      const bh = t - (b.lastHit ?? -9), hq = bh >= 0 && bh < 0.12 ? 1 - bh / 0.12 : 0;
+      gr.scale.x = gr.scale.z = bs * (1 + 0.05 * hq);
+      gr.scale.y = (built ? bs : Math.max(0.06, b.progress)) * (1 - 0.06 * hq);
       if (r.wallChild) { r.wallChild.scale.y = 1 / gr.scale.y; r.wallChild.position.y = -WALL_TOP / gr.scale.y; }
       if (r.parts.turret) r.parts.turret.rotation.y = -(b.turretAngle || 0);
       if (r.parts.spin) r.parts.spin.rotation.y = t * (b.type === 'lab' ? (b.research ? 1.6 : 0.3) : 1.2);
@@ -743,6 +759,7 @@ class Renderer {
 
   // ================================================================ effects
   onEvent(e) {
+    if (e.t === 'unitSpawned') { if (e.u) this.popAt.set(e.u.id, this.game.time); return; }
     if (e.t !== 'fx') return;
     const P = this.particles;
     const add = (o) => { if (P.length < 4500) P.push(o); };
@@ -778,7 +795,16 @@ class Renderer {
           add({ x, y: y + 0.2, z, vx: Math.cos(a) * sp, vy: 0.6 + Math.random() * 0.8, vz: Math.sin(a) * sp, life: 1.2 + Math.random() * 1.3, max: 2.5, size: (0.5 + Math.random() * 0.5) * s, c: [0.22, 0.22, 0.22], alpha: 0.55, grow: 1.3, drag: 1 });
         }
         if (e.air) for (let i = 0; i < 6; i++) add({ x, y, z, vx: (Math.random() - 0.5) * 2, vy: 1, vz: (Math.random() - 0.5) * 2, life: 1.2, max: 1.2, size: 0.12, c: [0.25, 0.25, 0.25], grav: 5 });
-        if (s >= 1.4) { this.addScorch(x, z, 0.35 * s, 25); this.shake = Math.min(0.5, (this.shake || 0) + s * 0.08); }
+        if (s >= 1.3) {
+          // chunky debris that tumbles out and falls back
+          for (let i = 0; i < 4 + 3 * s; i++) {
+            const a = Math.random() * 6.28, sp = (1.5 + Math.random() * 2.5) * Math.min(2, s);
+            add({ x, y: y + 0.2, z, vx: Math.cos(a) * sp, vy: 2.5 + Math.random() * 3 * Math.min(2, s), vz: Math.sin(a) * sp, life: 0.7 + Math.random() * 0.5, max: 1.2, size: 0.1 + Math.random() * 0.12, c: [0.12, 0.1, 0.09], grav: 11, drag: 0.4 });
+          }
+          this.addMark(x, z, '#ffd9a0', 0.9 * s, 0.35);
+        }
+        if (s >= 1.4) this.addScorch(x, z, 0.35 * s, 25);
+        this.addTrauma(s >= 1.4 ? 0.1 * s : 0.04 * s, x, z);
         break;
       }
       case 'plasmaHit': {
@@ -800,8 +826,39 @@ class Renderer {
       case 'rubble': this.addScorch(X(e.x), X(e.y), e.size * 0.9, 45); break;
       case 'capture':
       case 'levelup': {
-        const p = this.game.players[e.owner];
-        this.addMark(X(e.x), X(e.y), p ? p.color : '#ffffff', 2.4, 1.3);
+        const p = this.game.players[e.owner], col = p ? p.color : '#ffffff', rgb = this.rgb(col);
+        const x = X(e.x), z = X(e.y), y = this.groundAt(x, z) + 0.3;
+        this.addMark(x, z, col, 2.4, 1.3);
+        if (e.fx === 'capture') {
+          // shockwave rings + a burst of confetti in the new owner's colour
+          this.addMark(x, z, '#ffffff', 3.4, 0.6);
+          add({ x, y: y + 0.4, z, vx: 0, vy: 0, vz: 0, life: 0.35, max: 0.35, size: 3.2, c: rgb, glow: true, grow: 1.2 });
+          for (let i = 0; i < 46; i++) {
+            const a = Math.random() * 6.28, sp = 1.5 + Math.random() * 4;
+            add({ x, y: y + 0.3, z, vx: Math.cos(a) * sp, vy: 3 + Math.random() * 4, vz: Math.sin(a) * sp, life: 0.9 + Math.random() * 0.8, max: 1.7, size: 0.12 + Math.random() * 0.12, c: Math.random() < 0.7 ? rgb : [1, 1, 1], glow: true, grav: 6, drag: 1.2 });
+          }
+          this.addTrauma(0.3, x, z);
+        } else {
+          // a golden spiral of sparks rising out of the city
+          for (let i = 0; i < 36; i++) {
+            const a = i * 0.7, r = 0.6 + (i % 3) * 0.25;
+            add({ x: x + Math.cos(a) * r, y: y + i * 0.03, z: z + Math.sin(a) * r, vx: -Math.sin(a) * 0.8, vy: 1.6 + Math.random() * 1.2, vz: Math.cos(a) * 0.8, life: 1 + Math.random() * 0.6, max: 1.6, size: 0.14 + Math.random() * 0.1, c: i % 2 ? [1, 0.85, 0.3] : rgb, glow: true, drag: 0.8 });
+          }
+          add({ x, y: y + 0.5, z, vx: 0, vy: 0, vz: 0, life: 0.5, max: 0.5, size: 2.4, c: [1, 0.9, 0.5], glow: true, grow: 1 });
+        }
+        break;
+      }
+      case 'built': {
+        const x = X(e.x), z = X(e.y), y = this.groundAt(x, z) + 0.15, s = e.size || 1;
+        if (!this.tileVisible(e.x, e.y)) break;
+        const p = this.game.players[e.owner], col = p ? p.color : '#ffffff';
+        this.addMark(x, z, col, 1.1 * s, 0.7);
+        const n = e.wall ? 5 : 14;
+        for (let i = 0; i < n; i++) {
+          const a = Math.random() * 6.28, sp = 1 + Math.random() * 1.5;
+          add({ x: x + Math.cos(a) * 0.4 * s, y, z: z + Math.sin(a) * 0.4 * s, vx: Math.cos(a) * sp, vy: 0.3 + Math.random() * 0.5, vz: Math.sin(a) * sp, life: 0.7 + Math.random() * 0.5, max: 1.2, size: 0.3 + Math.random() * 0.25, c: [0.62, 0.56, 0.46], alpha: 0.5, grow: 1.4, drag: 2.5 });
+        }
+        if (!e.wall) for (let i = 0; i < 8; i++) add({ x: x + (Math.random() - 0.5) * s, y: y + 0.4, z: z + (Math.random() - 0.5) * s, vx: 0, vy: 1.5 + Math.random(), vz: 0, life: 0.6, max: 0.6, size: 0.12, c: [1, 0.95, 0.6], glow: true, drag: 1 });
         break;
       }
       case 'orbitalWarn': this.warnings.push({ x: X(e.x), z: X(e.y), life: e.dur, max: e.dur }); break;
@@ -815,10 +872,46 @@ class Renderer {
         }
         for (let i = 0; i < 25; i++) { const a = Math.random() * 6.28, sp = Math.random() * 2; add({ x, y: y + 0.3, z, vx: Math.cos(a) * sp, vy: 0.8 + Math.random(), vz: Math.sin(a) * sp, life: 2 + Math.random() * 2, max: 4, size: 1 + Math.random(), c: [0.25, 0.25, 0.28], alpha: 0.6, grow: 1.4, drag: 0.6 }); }
         this.addScorch(x, z, ORBITAL.radius, 40);
-        this.shake = 0.9;
+        this.addTrauma(1, x, z);
         break;
       }
     }
+  }
+
+  rgb(hex) { const c = new THREE.Color(hex); return [c.r, c.g, c.b]; }
+
+  // Screen shake uses "trauma": events add to it, it decays over time and the shake grows with its square.
+  // Things far from the view shake the camera less, and off-screen ones not at all.
+  addTrauma(a, x, z) {
+    const d = Math.hypot(x - this.cam.x / TILE, z - this.cam.y / TILE), range = this.cam.dist * 1.3 + 8;
+    const k = Util.clamp(1 - d / range, 0, 1);
+    if (k > 0) this.shake = Math.min(1, (this.shake || 0) + a * k * (this.shakeScale ?? 1));
+  }
+
+  // floating combat text, anchored in the world (game pixel coords)
+  floatText(px, py, text, color = '#ffffff', size = 16, life = 1.2, h = 1.2) {
+    if (this.floaters.length > 40) this.floaters.shift();
+    this.floaters.push({ x: px / TILE, z: py / TILE, h, text, color, size, life, max: life, dx: (Math.random() - 0.5) * 14 });
+  }
+
+  drawFloaters(ctx) {
+    if (!this.floaters.length) return;
+    ctx.save();
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+    for (const f of this.floaters) {
+      const k = 1 - f.life / f.max; // 0 → 1
+      const p = this.project(f.x, this.groundAt(f.x, f.z) + f.h, f.z);
+      if (p.behind) continue;
+      const pop = k < 0.12 ? 0.4 + 0.9 * (k / 0.12) : k < 0.22 ? 1.3 - 0.3 * ((k - 0.12) / 0.1) : 1;
+      const rise = (1 - Math.pow(1 - k, 3)) * 46;
+      ctx.globalAlpha = k > 0.7 ? 1 - (k - 0.7) / 0.3 : 1;
+      ctx.font = `800 ${Math.round(f.size * pop)}px Orbitron, Rajdhani, sans-serif`;
+      ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(5,10,16,0.85)';
+      ctx.strokeText(f.text, p.x + f.dx * k, p.y - rise);
+      ctx.fillStyle = f.color;
+      ctx.fillText(f.text, p.x + f.dx * k, p.y - rise);
+    }
+    ctx.restore();
   }
 
   addScorch(x, z, r, life, blood) {
@@ -878,7 +971,9 @@ class Renderer {
       const k = Math.max(0, m.life / m.max);
       m.mesh.material.opacity = k; m.mesh.scale.setScalar(m.r * (1.3 - k * 0.5));
     }
-    this.shake = Math.max(0, (this.shake || 0) - dt * 1.5);
+    this.shake = Math.max(0, (this.shake || 0) - dt * 1.6);
+    for (const f of this.floaters) f.life -= dt;
+    this.floaters = this.floaters.filter((f) => f.life > 0);
     // rocket smoke
     for (const pr of this.game.projectiles) {
       if (pr.kind === 'rocket' && Math.random() < 0.7 && this.particles.length < 4500) {
@@ -1035,9 +1130,14 @@ class Renderer {
     this.updateFog();
     this.updateFx(dt, t);
     this.updateCamera();
-    if (this.shake > 0.01) {
-      this.camera.position.x += (Math.random() - 0.5) * this.shake;
-      this.camera.position.y += (Math.random() - 0.5) * this.shake;
+    if (this.shake > 0.005) {
+      // smooth (not white-noise) shake: a few summed sines, scaled by trauma² and zoom
+      const tr = this.shake * this.shake, T = performance.now() / 1000, amp = tr * (0.25 + this.cam.dist * 0.025);
+      const n = (f, o) => Math.sin(T * f + o) * 0.6 + Math.sin(T * f * 2.3 + o * 1.7) * 0.4;
+      this.camera.position.x += n(37, 1) * amp;
+      this.camera.position.y += n(41, 2) * amp * 0.7;
+      this.camera.position.z += n(43, 3) * amp;
+      this.camera.rotateZ(n(29, 4) * tr * 0.025);
     }
     this.syncEntities(t, ui);
     this.drawFx(t);
@@ -1120,6 +1220,7 @@ class Renderer {
       ctx.strokeStyle = '#5dff8a'; ctx.lineWidth = 1; ctx.fillStyle = 'rgba(93,255,138,0.08)';
       ctx.fillRect(b.x, b.y, b.w, b.h); ctx.strokeRect(b.x + 0.5, b.y + 0.5, b.w, b.h);
     }
+    this.drawFloaters(ctx);
   }
 
   bar(ctx, x, y, w, k, col) {

@@ -6,6 +6,7 @@ const Sound = (() => {
   const last = new Map();
   const settings = { master: 0.7, sfx: 0.8, ui: 0.8, muted: false };
   let listener = { x: 0, y: 0, w: 1000, h: 800 };
+  let pm = 1; // pitch multiplier for the sound being played (small random variation keeps repeats from sounding robotic)
 
   function init() {
     if (ac) { if (ac.state === 'suspended') ac.resume(); return; }
@@ -39,8 +40,8 @@ const Sound = (() => {
   function noiseBurst(out, t, dur, freq, type, peak, q = 1, sweepTo) {
     const src = ac.createBufferSource(); src.buffer = noise;
     src.playbackRate.value = 0.8 + Math.random() * 0.4;
-    const f = ac.createBiquadFilter(); f.type = type; f.frequency.setValueAtTime(freq, t); f.Q.value = q;
-    if (sweepTo) f.frequency.exponentialRampToValueAtTime(sweepTo, t + dur);
+    const f = ac.createBiquadFilter(); f.type = type; f.frequency.setValueAtTime(freq * pm, t); f.Q.value = q;
+    if (sweepTo) f.frequency.exponentialRampToValueAtTime(sweepTo * pm, t + dur);
     const g = ac.createGain(); env(g, t, 0.005, peak, dur);
     src.connect(f); f.connect(g); g.connect(out);
     src.start(t, Math.random() * 0.5); src.stop(t + dur + 0.05);
@@ -48,8 +49,8 @@ const Sound = (() => {
 
   function tone(out, t, type, f0, f1, dur, peak, a = 0.005) {
     const o = ac.createOscillator(); o.type = type;
-    o.frequency.setValueAtTime(f0, t);
-    if (f1) o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    o.frequency.setValueAtTime(f0 * pm, t);
+    if (f1) o.frequency.exponentialRampToValueAtTime(f1 * pm, t + dur);
     const g = ac.createGain(); env(g, t, a, peak, dur);
     o.connect(g); g.connect(out);
     o.start(t); o.stop(t + a + dur + 0.05);
@@ -82,10 +83,19 @@ const Sound = (() => {
     war: { gap: 1.0, ui: true, fn: (o, t) => { tone(o, t, 'sawtooth', 110, 105, 0.9, 0.12, 0.05); tone(o, t, 'sawtooth', 165, 160, 0.9, 0.08, 0.05); noiseBurst(o, t, 0.6, 200, 'lowpass', 0.3); } },
     peace: { gap: 1.0, ui: true, fn: (o, t) => { [523, 659, 784, 1047].forEach((f) => tone(o, t, 'sine', f, 0, 1.0, 0.05, 0.08)); } },
     victory: { gap: 3, ui: true, fn: (o, t) => { [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tone(o, t + i * 0.16, 'triangle', f, 0, 0.5, 0.12)); } },
+    // juice cues
+    kill: { gap: 0.04, ui: true, fn: (o, t) => { tone(o, t, 'triangle', 1200, 1800, 0.05, 0.07); tone(o, t + 0.03, 'sine', 2400, 0, 0.08, 0.04); } },
+    killBig: { gap: 0.08, ui: true, fn: (o, t) => { tone(o, t, 'square', 600, 1200, 0.07, 0.05); tone(o, t + 0.05, 'triangle', 1500, 0, 0.18, 0.08); } },
+    streak: { gap: 0.4, ui: true, fn: (o, t) => { tone(o, t, 'sawtooth', 220, 440, 0.25, 0.09, 0.01); [659, 880, 1319].forEach((f, i) => tone(o, t + 0.08 + i * 0.06, 'square', f, 0, 0.14, 0.05)); noiseBurst(o, t, 0.25, 3000, 'highpass', 0.12); } },
+    coin: { gap: 0.06, ui: true, fn: (o, t) => { tone(o, t, 'square', 988, 0, 0.05, 0.04); tone(o, t + 0.05, 'square', 1319, 0, 0.12, 0.04); } },
+    whoosh: { gap: 0.3, ui: true, fn: (o, t) => noiseBurst(o, t, 0.35, 400, 'bandpass', 0.18, 1.5, 2500) },
+    slam: { gap: 0.3, ui: true, fn: (o, t) => { tone(o, t, 'sine', 120, 40, 0.35, 0.35); noiseBurst(o, t, 0.25, 900, 'lowpass', 0.25); } },
+    pop: { gap: 0.05, fn: (o, t, v) => tone(o, t, 'sine', 500, 900, 0.06, 0.06 * v) },
     defeat: { gap: 3, ui: true, fn: (o, t) => { [392, 349, 311, 262].forEach((f, i) => tone(o, t + i * 0.3, 'sawtooth', f, 0, 0.6, 0.07)); } },
   };
 
-  function play(name, x, y) {
+  // pitch: 1 = as written; omitted → a random ±6% for world sounds (UI sounds stay exact)
+  function play(name, x, y, pitch) {
     if (!ac || settings.muted) return;
     const def = DEFS[name];
     if (!def) return;
@@ -100,7 +110,9 @@ const Sound = (() => {
       vol *= Util.clamp(1.2 - listener.w / 4000, 0.35, 1);
     }
     last.set(name, now);
+    pm = pitch || (def.ui ? 1 : 0.94 + Math.random() * 0.12);
     def.fn(def.ui ? ui : sfx, now + 0.005, vol);
+    pm = 1;
   }
 
   function setListener(x, y, w, h) { listener = { x, y, w, h }; }
