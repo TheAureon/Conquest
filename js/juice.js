@@ -6,7 +6,7 @@
 const Juice = (() => {
   let hitstop = 0, hitScale = 1;      // real-time seconds of slow motion left, and how slow
   let streak = 0, streakT = 0, best = 0; // player kills chained within STREAK_WINDOW seconds
-  let calloutT = 0;
+  let calloutT = 0, maxVet = 0, retT = 0;
   const STREAK_WINDOW = 3.2;
   const TIERS = [[3, 'TRIPLE KILL'], [5, 'MULTI KILL'], [8, 'RAMPAGE'], [12, 'WAR MACHINE'], [20, 'ANNIHILATION'], [35, 'APOCALYPSE']];
   const nums = new Map(); // element → { shown, target }
@@ -109,6 +109,15 @@ const Juice = (() => {
         }
         break;
       }
+      case 'promoted':
+        if (e.owner === me) {
+          maxVet = Math.max(maxVet, e.rank);
+          const name = VETERANCY[e.rank][1].toUpperCase();
+          R.floatText(e.x, e.y, '▲ ' + name, '#ffd34d', 18, 1.6, 1.6);
+          Sound.play('research');
+          if (e.rank >= 3) callout('HERO PROMOTED', e.u.def.name + ' · ' + e.u.kills + ' kills', '#ffd34d');
+        }
+        break;
       case 'coreDestroyed':
         if (e.att === me) { callout('CORE DESTROYED', g.players[e.loser].name + ' has fallen', '#ffb020', true); stop(0.35, 0.08); flash('#ffffff', 0.55); }
         else if (e.loser === me) flash('#ff0000', 0.4);
@@ -143,6 +152,7 @@ const Juice = (() => {
 
   function update(dt) {
     if (hitstop > 0) hitstop = Math.max(0, hitstop - dt);
+    if ((retT -= dt) <= 0 && typeof Retention !== 'undefined' && typeof App !== 'undefined' && !App.demo) { retT = 1; Retention.tick(App.game); }
     if (streakT > 0) { streakT -= dt; if (streakT <= 0) streak = 0; }
     renderCombo();
     if (calloutT > 0) { calloutT -= dt; if (calloutT <= 0) { const c = $('#juice-callout'); if (c) c.classList.remove('show', 'big'); } }
@@ -154,9 +164,9 @@ const Juice = (() => {
   }
 
   function reset() {
-    hitstop = 0; streak = 0; streakT = 0; best = 0; calloutT = 0; nums.clear();
+    hitstop = 0; streak = 0; streakT = 0; best = 0; calloutT = 0; maxVet = 0; retT = 1; nums.clear();
     const c = $('#juice-callout'); if (c) c.classList.remove('show', 'big');
   }
 
-  return { ensureDom, onEvent, update, stop, timeScale, flash, callout, num, reset, get best() { return best; } };
+  return { ensureDom, onEvent, update, stop, timeScale, flash, callout, num, reset, get best() { return best; }, get maxVet() { return maxVet; } };
 })();

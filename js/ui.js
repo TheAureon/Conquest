@@ -207,7 +207,7 @@ const UI = (() => {
   function showScreen(id) {
     for (const s of ['menu', 'setup']) $('#' + s).classList.toggle('hidden', s !== id);
     $('#hud').classList.toggle('hidden', id !== 'hud');
-    if (id === 'menu') renderBadge();
+    if (id === 'menu') { renderBadge(); renderContracts(); }
     hideTip();
   }
 
@@ -1024,6 +1024,8 @@ const UI = (() => {
       chips += chip('shield', 'Armor', ARMOR_NAMES[e.def.armor]) + chip('speed', 'Speed', e.def.speed);
       if (e.def.capture) chips += chip('flag', 'Capture', e.def.capture + '×');
       if (e.kills) chips += chip('target', 'Kills', e.kills);
+      if (e.vet) chips += chip('star', VETERANCY[e.vet][1], '+' + Math.round(VETERANCY[e.vet][2] * 100) + '% dmg', 'c');
+      else if (e.def.weapon && mine) chips += chip('star', 'Next rank', (VETERANCY[1][0] - (e.kills || 0)) + ' kills');
       if (g.onWall(e)) chips += chip('shield', 'On the wall', '+1 range, −25% dmg', 'c');
       if (w) {
         const st = strengths(w);
@@ -1609,6 +1611,7 @@ const UI = (() => {
     let h = '<div class="xp-report"><div class="xp-lines">';
     for (const [label, v] of r.xb.lines) h += `<div><span>${esc(label)}</span><b>+${v}</b></div>`;
     h += `<div class="xp-mult"><span>${r.m.surrendered ? 'Difficulty bonus, halved for surrendering' : 'Difficulty &amp; nations bonus'}</span><b>×${r.xb.mult.toFixed(2)}</b></div>`;
+    if (r.extra) for (const [label, v] of r.extra.lines) h += `<div class="xp-bonus"><span>${esc(label)}</span><b>+${v}</b></div>`;
     if (achXp) h += `<div><span>Achievements (${r.earned.length})</span><b>+${achXp}</b></div>`;
     h += `<div class="xp-total"><span>Experience earned</span><b>+${Util.fmt(r.xpGained)} XP</b></div></div>`;
     h += `<div class="xp-level"><div class="emb big">${ic(Progress.emblem())}<span>${lp.level}</span></div><div class="xpl-main">
@@ -1617,8 +1620,14 @@ const UI = (() => {
     if (r.earned.length) h += `<div class="xpl-chips">${r.earned.map((a) => `<span class="ach-chip" data-tip="${esc(a.desc)}">${ic('star')}${esc(a.name)}</span>`).join('')}</div>`;
     if (r.crates && (r.crates.supply || r.crates.elite)) h += `<div class="xpl-chips">${r.crates.supply ? `<span class="crate-chip">${ic('crate')}+${r.crates.supply} Supply Crate${r.crates.supply > 1 ? 's' : ''}</span>` : ''}${r.crates.elite ? `<span class="crate-chip elite">${ic('crate')}+${r.crates.elite} Elite Crate${r.crates.elite > 1 ? 's' : ''}</span>` : ''}</div>`;
     if (r.newUnlocks.length) h += `<div class="xpl-chips">${r.newUnlocks.map((u) => `<span class="unl-chip">${ic('check')}Unlocked: ${esc(u.label)}</span>`).join('')}</div>`;
+    h += Retention.reportHtml(r.extra);
     h += '</div></div></div>';
     return h;
+  }
+
+  function renderContracts() {
+    const el = $('#contracts');
+    if (el) el.innerHTML = Retention.menuHtml();
   }
 
   function renderBadge() {

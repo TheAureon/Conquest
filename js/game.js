@@ -1233,6 +1233,7 @@ class Game {
     const armor = t.kind === 'unit' ? t.def.armor : 'bld';
     let dmg = raw * DMG[wtype][armor];
     if (this.nat && att >= 0) dmg *= this.nat.dmgMult(att);
+    if (src && src.vet) dmg *= 1 + VETERANCY[src.vet][2];
     if (t.kind === 'unit' && wtype !== 'shell' && wtype !== 'orbital' && this.onWall(t)) dmg *= 0.75; // cover on the wall
     if (dmg <= 0) return;
     t.hp -= dmg;
@@ -1267,6 +1268,16 @@ class Game {
     this.surrender(loser);
   }
 
+  // promote a unit when its kill count reaches the next veterancy rank: bonus damage and a field repair
+  promote(u) {
+    let r = u.vet || 0;
+    while (r + 1 < VETERANCY.length && u.kills >= VETERANCY[r + 1][0]) r++;
+    if (r === (u.vet || 0)) return;
+    u.vet = r;
+    u.hp = Math.min(u.maxHp, u.hp + u.maxHp * 0.3);
+    this.emit({ t: 'promoted', u, rank: r, x: u.x, y: u.y, owner: u.owner });
+  }
+
   kill(e, killer, src) {
     if (e.dead) return;
     e.dead = true; e.hp = 0;
@@ -1277,7 +1288,7 @@ class Game {
       p.stats.losses++;
       if (this.nat) { this.nat.onUnitLost(e.owner, e.def); if (killer >= 0 && killer !== e.owner) this.nat.victory(killer, (e.def.cost.c + (e.def.cost.x || 0) * 1.5) / 1600); }
       if (killer >= 0) this.players[killer].stats.kills++;
-      if (src && src.kind === 'unit') src.kills = (src.kills || 0) + 1;
+      if (src && src.kind === 'unit') { src.kills = (src.kills || 0) + 1; if (!src.dead) this.promote(src); }
       if (e.cargo) for (const c of e.cargo) { c.dead = true; p.popUnits -= c.def.pop; p.stats.losses++; if (killer >= 0) this.players[killer].stats.kills++; }
       if (e.cargo && e.cargo.length && e.owner === this.humanId) this.note(this.humanId, `Our ${e.def.name} was destroyed with ${e.cargo.length} units aboard!`, 'bad', { x: e.x, y: e.y });
       const big = e.def.armor === 'heavy' || e.air;
