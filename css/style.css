@@ -990,3 +990,31 @@ svg.spark polyline { fill: none; stroke: var(--xenite); stroke-width: 1.6; vecto
 @keyframes jspend { 0% { transform: scale(.94); background: rgba(255,90,90,.2); } 100% { transform: none; } }
 .tbtn:active, .btn:active { transform: scale(.95); }
 @media (prefers-reduced-motion: reduce) { #juice-flash { display: none; } #juice-callout.show { animation: none; opacity: 1; } }
+
+/* ============ RETENTION: contracts, streaks, records ============ */
+.contracts-panel { position: absolute; top: 18px; right: 18px; z-index: 2; width: 320px; padding: 12px 14px; text-align: left;
+  background: var(--glass); background-image: var(--scan); border: 1px solid var(--line-2); clip-path: polygon(12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%, 0 12px); }
+.contracts-panel:empty { display: none; }
+.ct-head { display: flex; justify-content: space-between; align-items: baseline; margin: 6px 0 4px; }
+.ct-head:first-child { margin-top: 0; }
+.ct-head b { font-family: Orbitron, Rajdhani, sans-serif; font-size: 12px; letter-spacing: 1.5px; text-transform: uppercase; color: var(--accent); }
+.ct-head small { font-size: 12px; color: var(--muted); }
+.ct-row { margin-bottom: 6px; }
+.ct-top { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; }
+.ct-top b { font-size: 12px; color: var(--credits); white-space: nowrap; }
+.ct-bar { height: 5px; background: rgba(255,255,255,.08); margin: 3px 0 1px; }
+.ct-bar i { display: block; height: 100%; background: linear-gradient(90deg, var(--accent-2), var(--accent)); transition: width .6s; }
+.ct-row small { font-size: 11.5px; color: var(--muted); }
+.ct-row.done .ct-top span { color: var(--good); }
+.ct-row.done .ct-bar i { background: var(--good); }
+.ct-perks { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
+.ct-chip { font-size: 13px; font-weight: 700; padding: 3px 9px; background: rgba(255,255,255,.05); color: var(--text-2); }
+.ct-chip.hot { background: rgba(255,120,40,.16); color: #ffc08a; }
+.ct-chip.ready { background: rgba(255,214,92,.14); color: #ffe59a; animation: ctglow 2s ease-in-out infinite; }
+@keyframes ctglow { 50% { box-shadow: 0 0 10px rgba(255,214,92,.35); } }
+.xp-lines > .xp-bonus span { color: #ffe59a; }
+.xp-lines > .xp-bonus b { color: #ffd65c; }
+.rec-chip { display: inline-flex; align-items: center; font-size: 12.5px; font-weight: 700; padding: 2px 10px; background: rgba(255,120,240,.14); color: #ffc8f6; clip-path: polygon(5px 0, 100% 0, calc(100% - 5px) 100%, 0 100%); }
+.next-unlock { margin-top: 6px; font-size: 13px; color: var(--muted); }
+.next-unlock b { color: var(--text); }
+@media (max-width: 1100px) { .contracts-panel { top: auto; bottom: 18px; } }

@@ -1168,6 +1168,20 @@ class Renderer {
       if (!onScreen(p)) continue;
       this.bar(ctx, p.x, p.y, Math.max(16, (u.radius * 2.2) * Math.min(1.4, z)), u.hp / u.maxHp);
     }
+    // veterancy chevrons (1 Veteran, 2 Elite, 3 Hero)
+    for (const u of g.units) {
+      if (!u.vet || u.dead || !this.ents.has(u.id)) continue;
+      const x = u.x / TILE, zz = u.y / TILE;
+      const h = u.air ? Math.max(0, this.groundAt(x, zz)) + 2.3 : this.surfaceAt(x, zz) + (u.type === 'titan' ? 1.4 : 0.55);
+      const p = this.project(x, h, zz);
+      if (!onScreen(p)) continue;
+      ctx.fillStyle = u.vet >= 3 ? '#ffb020' : '#ffd34d'; ctx.strokeStyle = 'rgba(0,0,0,.75)'; ctx.lineWidth = 1;
+      for (let i = 0; i < u.vet; i++) {
+        const cx = p.x, cy = p.y - 9 - i * 4;
+        ctx.beginPath(); ctx.moveTo(cx - 5, cy + 2); ctx.lineTo(cx, cy - 2); ctx.lineTo(cx + 5, cy + 2); ctx.lineTo(cx + 5, cy + 4); ctx.lineTo(cx, cy); ctx.lineTo(cx - 5, cy + 4); ctx.closePath();
+        ctx.fill(); ctx.stroke();
+      }
+    }
     ctx.textAlign = 'center';
     for (const b of g.buildings) {
       if (b.dead || !this.ents.has(b.id)) continue;

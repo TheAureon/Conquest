@@ -51,7 +51,7 @@ const App = {
     this.demo = false;
     this.renderer.setGame(this.game);
     this.renderer.shakeScale = UI.settings.shake === false ? 0 : 1;
-    Juice.ensureDom(); Juice.reset();
+    Juice.ensureDom(); Juice.reset(); Retention.onMatchStart();
     this.input.reset();
     this.speed = 1; this.pauseCount = 0; this.acc = 0; this.lastAlert = null;
     this.renderer.cam.dist = 22; this.renderer.cam.yaw = 0;

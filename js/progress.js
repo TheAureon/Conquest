@@ -264,7 +264,9 @@ const Progress = (() => {
       t.winsByMode[m.mode] = (t.winsByMode[m.mode] || 0) + 1;
       for (const d of new Set(m.diffs)) t.winsByDiff[d] = (t.winsByDiff[d] || 0) + 1;
     } else { t.losses++; t.streak = 0; if (surrendered) t.surrenders++; }
-    P.xp += xb.total;
+    // daily streak, first win of the day, contracts and personal records
+    const extra = typeof Retention !== 'undefined' ? Retention.onMatchEnd(m, xb.total) : null;
+    P.xp += xb.total + (extra ? extra.total : 0);
     // achievements (career-level ones are checked after XP so "reach level N" can fire)
     const earned = [];
     for (let pass = 0; pass < 2; pass++) {
@@ -276,7 +278,7 @@ const Progress = (() => {
     }
     const after = level();
     // supply crates: one per victory and per level gained; every 5th level gives an Elite crate instead
-    const crates = { supply: m.won ? 1 : 0, elite: 0 };
+    const crates = { supply: (m.won ? 1 : 0) + (extra ? extra.crates.supply : 0), elite: extra ? extra.crates.elite : 0 };
     for (let l = before + 1; l <= after; l++) { if (l % 5 === 0) crates.elite++; else crates.supply++; }
     P.crates.supply += crates.supply; P.crates.elite += crates.elite;
     const newUnlocks = UNLOCKS.filter(([lv]) => lv > before && lv <= after).map(([lv, k, id]) => ({ lv, kind: k, id, label: unlockLabel(k, id) }));
@@ -284,7 +286,7 @@ const Progress = (() => {
     P.history.unshift({ at: Date.now(), mode: m.mode, won: m.won, surrendered: !!surrendered, time: Math.round(m.time), nations: m.nations, kills: m.s.kills, captured: m.s.captured, xp: P.xp - xpBefore });
     P.history.length = Math.min(P.history.length, 20);
     save();
-    return { m, xb, earned, xpGained: P.xp - xpBefore, xpBefore, before, after, newUnlocks, crates };
+    return { m, xb, extra, earned, xpGained: P.xp - xpBefore, xpBefore, before, after, newUnlocks, crates };
   }
 
   function levelProgress(xp = P.xp) {

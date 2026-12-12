@@ -1,6 +1,9 @@
 'use strict';
 // Static game definitions: terrain, units, buildings, cities, technologies, AI difficulty.
 
+// Unit veterancy: units that rack up kills are promoted. [kills needed, name, bonus damage]
+const VETERANCY = [[0, '', 0], [3, 'Veteran', 0.1], [7, 'Elite', 0.2], [15, 'Hero', 0.35]];
+
 const T = { DEEP: 0, SHALLOW: 1, SAND: 2, GRASS: 3, FOREST: 4, HILL: 5, MOUNTAIN: 6, ROAD: 7, WASTE: 8, FORD: 9 };
 
 const TERRAIN = [
