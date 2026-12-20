@@ -94,6 +94,7 @@ class Input {
     const g = this.g;
     if (!g || g.humanId < 0 || g.humanDefeated) return;
     this.mode = 'place'; this.placeType = type; this.lineStart = null;
+    if (this.t) { this.m.sx = this.r.vw / 2; this.m.sy = this.r.vh * 0.45; } // touch: show the site mid-screen until a finger aims it
     UI.resetCard();
   }
   startOrbital() {
@@ -132,6 +133,7 @@ class Input {
     });
     window.addEventListener('mousemove', (e) => { if (miniDrag) { const w = miniPos(e); this.r.centerOn(w.x, w.y); } });
     window.addEventListener('mouseup', () => { miniDrag = false; });
+    if (this.bindTouch) this.bindTouch(); // js/touch.js: phones and tablets
   }
 
   active() { return !!this.g && !this.app.demo; }
@@ -421,24 +423,29 @@ class Input {
     const w = r.screenToWorld(m.sx, m.sy);
     m.wx = w.x; m.wy = w.y;
     this.hover = m.inside ? this.pickAt(m.sx, m.sy) : null;
-    if (this.mode === 'place' && this.placeType) {
-      {
-        const def = BUILDINGS[this.placeType];
-        const [col, row] = HEX.cell(w.x / TILE, w.y / TILE);
-        this.placement = { type: this.placeType, col, row, valid: g.canPlace(g.humanId, this.placeType, col, row) };
-        if (def.line && m.down && this.lineStart) {
-          const [sc, sr] = this.lineStart;
-          const tiles = HEX.line(sc, sr, col, row).slice(0, 40).map(([c, r]) => [c, r, g.canPlace(g.humanId, this.placeType, c, r)]);
-          this.placement.tiles = tiles;
-          this.placement.cost = tiles.filter((t) => t[2]).length * def.cost.c;
-        }
-      }
-    }
+    this.updatePlacement();
     const hints = { amove: 'Attack-move: left-click where to go — units fight anything on the way.', repair: 'Repair: click a damaged or unfinished friendly building.', orbital: 'Orbital Strike: click the target area.', place: this.placeType ? this.placeHint() : '' };
     UI.setHint(this.mode ? hints[this.mode] : null);
     this.canvas.style.cursor = this.mode === 'amove' || this.mode === 'orbital' ? 'crosshair' : this.hover && this.hover.owner >= 0 && g.humanId >= 0 && g.hostile(g.humanId, this.hover.owner) && this.ownSel().some((u) => u.kind === 'unit') ? 'crosshair' : 'default';
     const vr = r.viewRect();
     Sound.setListener(vr.x, vr.y, Math.min(vr.w, 4000), Math.min(vr.h, 3000));
+  }
+
+  // the construction site under the pointer (or finger)
+  updatePlacement() {
+    const g = this.g, m = this.m;
+    if (this.mode !== 'place' || !this.placeType) return;
+    const w = this.r.screenToWorld(m.sx, m.sy);
+    m.wx = w.x; m.wy = w.y;
+    const def = BUILDINGS[this.placeType];
+    const [col, row] = HEX.cell(w.x / TILE, w.y / TILE);
+    this.placement = { type: this.placeType, col, row, valid: g.canPlace(g.humanId, this.placeType, col, row) };
+    if (def.line && m.down && this.lineStart) {
+      const [sc, sr] = this.lineStart;
+      const tiles = HEX.line(sc, sr, col, row).slice(0, 40).map(([c, r]) => [c, r, g.canPlace(g.humanId, this.placeType, c, r)]);
+      this.placement.tiles = tiles;
+      this.placement.cost = tiles.filter((t) => t[2]).length * def.cost.c;
+    }
   }
 
   placeHint() {

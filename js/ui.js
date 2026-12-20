@@ -48,6 +48,8 @@ const UI = (() => {
     eye: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>',
     shield: '<path d="M12 3l7.5 3v6c0 4.6-3.1 7.7-7.5 9.3-4.4-1.6-7.5-4.7-7.5-9.3V6z"/>',
     gear: '<circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    expand: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
     close: '<path d="M7 7l10 10M17 7L7 17"/>',
     chevron: '<path d="M7 10l5 5 5-5"/>',
     build: '<path d="M3 21h18M6 21V10h12v11M9 21v-5h6v5M4 10l8-6 8 6"/>',
@@ -64,6 +66,7 @@ const UI = (() => {
     atom: '<circle cx="12" cy="12" r="1.6"/><ellipse cx="12" cy="12" rx="9.5" ry="3.6"/><ellipse cx="12" cy="12" rx="9.5" ry="3.6" transform="rotate(60 12 12)"/><ellipse cx="12" cy="12" rx="9.5" ry="3.6" transform="rotate(-60 12 12)"/>',
   };
   const ic = (name, cls = '') => `<svg class="ic ${cls}" viewBox="0 0 24 24" aria-hidden="true">${PATHS[name] || ''}</svg>`;
+  function isTouch() { return document.body.classList.contains('touch'); }
   function injectIcons(root = document) {
     root.querySelectorAll('[data-icon]').forEach((el) => { if (!el.dataset.done) { el.innerHTML = ic(el.dataset.icon) + el.innerHTML; el.dataset.done = 1; } });
   }
@@ -92,6 +95,7 @@ const UI = (() => {
 
   // ================================================================ settings
   function loadSettings() {
+    if (isTouch()) settings.shadows = false; // phones: smoother without real-time shadows (can be turned back on)
     try { Object.assign(settings, JSON.parse(localStorage.getItem('gscd.settings') || '{}')); } catch (e) { /* storage unavailable */ }
     applySettings();
   }
@@ -149,7 +153,7 @@ const UI = (() => {
     onPress($('#card'), (e) => {
       const b = e.target.closest('.cbtn');
       if (!b || b.classList.contains('empty')) return;
-      cardShift = !!e.shiftKey;
+      cardShift = App.input.shiftLike(e);
       runSlot(+b.dataset.i);
       cardShift = false;
     });
@@ -176,7 +180,8 @@ const UI = (() => {
       if (e.target.id === 'sm-onscreen') { settings.selOnScreen = e.target.checked; saveSettings(); renderSelectMenu(); return; }
       const b = e.target.closest('[data-sel]');
       if (!b) return;
-      if (App.input.selectAll(b.dataset.sel, e.shiftKey, !!settings.selOnScreen) && !e.shiftKey) toggleSelectMenu(false);
+      const add = App.input.shiftLike(e);
+      if (App.input.selectAll(b.dataset.sel, add, !!settings.selOnScreen) && !add) toggleSelectMenu(false);
       else renderSelectMenu();
     });
     document.addEventListener('mousedown', (e) => {
@@ -587,7 +592,7 @@ const UI = (() => {
   function setHint(text) {
     const h = $('#hint');
     if (!text) { if (hintT <= 0) h.classList.add('hidden'); return; }
-    h.innerHTML = ic('target') + esc(text) + ' <kbd>Z</kbd> cancels'; h.classList.remove('hidden'); hintT = 0.2;
+    h.innerHTML = ic('target') + (isTouch() ? `<span>${esc(text.replace('(Shift = place several)', '(turn on + to place several)'))} · tap ✕ to cancel</span>` : esc(text) + ' <kbd>Z</kbd> cancels'); h.classList.remove('hidden'); hintT = 0.2;
   }
 
   function onEvent(e) {
@@ -616,6 +621,7 @@ const UI = (() => {
     const r = tip.getBoundingClientRect(), a = anchor.getBoundingClientRect();
     let x = a.left + a.width / 2 - r.width / 2, y = a.top - r.height - 10;
     if (y < 46) y = a.bottom + 10;
+    if (y + r.height > window.innerHeight - 4) y = Math.max(46, window.innerHeight - r.height - 4); // small screens: keep it on screen
     tip.style.left = Util.clamp(x, 8, window.innerWidth - r.width - 8) + 'px';
     tip.style.top = y + 'px';
   }
@@ -987,8 +993,8 @@ const UI = (() => {
     selSig = sig;
     if (!sel.length) {
       el.innerHTML = g.humanId >= 0 && !g.humanDefeated ? `<div class="sel-empty"><div class="sel-empty-title">Nothing selected</div>
-        <div class="tips"><span><kbd>Drag</kbd> a box around your units to select them</span><span><kbd>Click</kbd> the ground to move, an enemy to attack</span>
-        <span>Build &amp; train from the bar on the right ${ic('chevron', 'rot')}</span><span><kbd>Tab</kbd> selects your whole army</span><span><kbd>Z</kbd> deselects · <kbd>H</kbd> jumps home</span><span><kbd>WASD</kbd> move camera · <kbd>Q</kbd><kbd>E</kbd> rotate · <kbd>F1</kbd> help</span></div></div>`
+        ${isTouch() ? `<div class="tips"><span><kbd>Tap</kbd> a unit to select it · <kbd>Double-tap</kbd> selects all of that type</span><span><kbd>Hold</kbd> then drag to box-select, or use ${ic('target')} on the right</span><span><kbd>Tap</kbd> the ground to move, an enemy to attack</span><span><kbd>Drag</kbd> to move the camera · <kbd>Pinch</kbd> zoom · <kbd>Twist</kbd> rotate</span><span>Build &amp; train from the bar on the right ${ic('chevron', 'rot')}</span></div>` : `<div class="tips"><span><kbd>Drag</kbd> a box around your units to select them</span><span><kbd>Click</kbd> the ground to move, an enemy to attack</span>
+        <span>Build &amp; train from the bar on the right ${ic('chevron', 'rot')}</span><span><kbd>Tab</kbd> selects your whole army</span><span><kbd>Z</kbd> deselects · <kbd>H</kbd> jumps home</span><span><kbd>WASD</kbd> move camera · <kbd>Q</kbd><kbd>E</kbd> rotate · <kbd>F1</kbd> help</span></div>`}</div>`
         : '<div class="sel-empty"><div class="sel-empty-title">Spectating</div><div class="tips"><span>Watch the war unfold with full vision.</span></div></div>';
       return;
     }
@@ -1243,6 +1249,18 @@ const UI = (() => {
         ${card('crown', 'Nation rules', 'When on (match setup), open Nation with <kbd>F4</kbd>: pick a government, set taxes, keep <b>stability</b> up (victories raise it) so the <b>unrest</b> of each city stays low (at 100 a city breaks away, sometimes as a new nation), move your capital, trade xenite on the world market and <b>Ascend</b> for permanent bonuses. In Diplomacy you can trade cities for peace and turn beaten rivals into <b>puppet states</b>.')}
       </div>
       <div class="help-cols"><div>
+      ${isTouch() ? `<h3>Touch</h3>
+      <table>
+        <tr><td><kbd>Tap</kbd></td><td>Select · with units selected: move / attack / capture / board</td></tr>
+        <tr><td><kbd>Double-tap</kbd></td><td>Select all of that type on screen</td></tr>
+        <tr><td><kbd>Hold</kbd> + drag</td><td>Box-select (or turn on ${ic('target')} Box)</td></tr>
+        <tr><td><kbd>Drag</kbd></td><td>Move the camera</td></tr>
+        <tr><td><kbd>Pinch</kbd> · <kbd>Twist</kbd></td><td>Zoom · Rotate</td></tr>
+        <tr><td>Building</td><td>Tap the build bar, then tap (or drag and lift) where it goes; drag a line for walls</td></tr>
+        <tr><td>${ic('plus')} Add</td><td>Taps and boxes add to the selection, and you can place several buildings</td></tr>
+        <tr><td>${ic('close')} · ${ic('city')} · ${ic('warn')}</td><td>Cancel / deselect · Capital · Last alert</td></tr>
+        <tr><td>Minimap</td><td>Tap or drag to move the camera</td></tr>
+      </table>` : ''}
       <h3>Mouse</h3>
       <table>
         <tr><td><kbd>Left-click</kbd> / drag</td><td>Select / box-select</td></tr>
@@ -1891,6 +1909,6 @@ const UI = (() => {
     init, showScreen, onGameStart, openCareer, renderBadge, update, onEvent, cardKey, flashHint, setHint, note, settings,
     openResearch, openDiplomacy, openNation, openPause, openHelp, closeModal, isModalOpen, getModalKind, confirm,
     resetCard: () => { cardSig = ''; selSig = null; }, retireUnits,
-    selectMenuOpen, toggleSelectMenu,
+    selectMenuOpen, toggleSelectMenu, fillIcons: injectIcons, hideTip,
   };
 })();
