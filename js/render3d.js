@@ -25,7 +25,9 @@ class Renderer {
     this.canvas = canvas;
     this.mini = minimap; this.mctx = minimap.getContext('2d', { willReadFrequently: true });
     this.overlay = overlay; this.octx = overlay.getContext('2d');
-    this.gl = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    // phones and tablets: skip MSAA on high-density screens (the extra pixels already smooth edges) to save GPU time
+    this.mobile = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+    this.gl = new THREE.WebGLRenderer({ canvas, antialias: !(this.mobile && (window.devicePixelRatio || 1) >= 2), powerPreference: 'high-performance' });
     this.gl.shadowMap.enabled = true;
     this.gl.shadowMap.type = THREE.PCFSoftShadowMap;
     this.scene = new THREE.Scene();
@@ -59,7 +61,7 @@ class Renderer {
     this.scene.add(hemi);
     const sun = new THREE.DirectionalLight('#fff0d0', 0.85);
     sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.mapSize.set(this.mobile ? 1024 : 2048, this.mobile ? 1024 : 2048);
     sun.shadow.bias = -0.0008;
     sun.shadow.normalBias = 0.02;
     this.scene.add(sun); this.scene.add(sun.target);
@@ -149,7 +151,8 @@ class Renderer {
 
   // ================================================================ sizing & camera
   resize() {
-    const dpr = Math.min(1.5, window.devicePixelRatio || 1);
+    // small phone screens look sharp at a lower resolution, and fill rate is what limits them
+    const dpr = Math.min(this.mobile && Math.min(window.innerWidth, window.innerHeight) < 600 ? 1.25 : 1.5, window.devicePixelRatio || 1);
     this.dpr = dpr;
     this.vw = window.innerWidth; this.vh = window.innerHeight;
     this.gl.setPixelRatio(dpr);
@@ -1341,7 +1344,7 @@ class Renderer {
       const p = this.project(x, h, z);
       if (p.behind) continue;
       const pr = this.project(x + u.radius / TILE * 1.6, h, z);
-      const rad = Math.max(10, Math.hypot(pr.x - p.x, pr.y - p.y) + 4);
+      const rad = Math.max(10 + (this.pickSlop || 0), Math.hypot(pr.x - p.x, pr.y - p.y) + 4);
       const d = Math.hypot(p.x - sx, p.y - sy);
       if (d < rad && d < bd) { bd = d; best = u; }
     }
@@ -1360,7 +1363,7 @@ class Renderer {
         const p = this.project(x, mid, z);
         if (p.behind) continue;
         const pr = this.project(x + HEX.size * 0.7, mid, z);
-        hit = Math.hypot(p.x - sx, p.y - sy) < Math.max(12, Math.hypot(pr.x - p.x, pr.y - p.y));
+        hit = Math.hypot(p.x - sx, p.y - sy) < Math.max(12 + (this.pickSlop || 0) * 0.5, Math.hypot(pr.x - p.x, pr.y - p.y));
       }
       if (!hit) continue;
       const dep = Math.hypot(cp.x - x, cp.y - gy, cp.z - z);
