@@ -389,16 +389,20 @@ class Game {
     const cells = this.hexCells;
     cells.fill(-1);
     const cities = this.buildings.filter((c) => c.isCity && !c.dead && c.owner >= 0);
-    for (let row = 0; row < rows; row++) for (let col = 0; col < cols; col++) {
-      const [hx, hy] = HEX.center(col, row);
-      let best = -1, bv = -1e9;
-      for (const c of cities) {
-        const r = CITY.levels[c.level].radius + 0.6, d = Math.hypot(hx - c.x / TILE, hy - c.y / TILE);
-        if (d > r) continue;
-        const v = r - d + (c.capital ? 0.5 : 0);
-        if (v > bv) { bv = v; best = c.owner; }
+    // each city only looks at the hexagons it can reach (checking every city for every hexagon froze the game for a moment)
+    const bv = this.hexClaim || (this.hexClaim = new Float64Array(cols * rows));
+    bv.fill(-1e9);
+    for (const c of cities) {
+      const r = CITY.levels[c.level].radius + 0.6, bonus = c.capital ? 0.5 : 0, cx = c.x / TILE, cy = c.y / TILE;
+      const rr = Math.ceil(r / (1.5 * HEX.size)) + 1, rc = Math.ceil(r / (Math.sqrt(3) * HEX.size)) + 1;
+      for (let row = Math.max(0, c.row - rr); row <= Math.min(rows - 1, c.row + rr); row++) {
+        for (let col = Math.max(0, c.col - rc); col <= Math.min(cols - 1, c.col + rc); col++) {
+          const [hx, hy] = HEX.center(col, row), d = Math.hypot(hx - cx, hy - cy);
+          if (d > r) continue;
+          const v = r - d + bonus, i = row * cols + col;
+          if (v > bv[i]) { bv[i] = v; cells[i] = c.owner; }
+        }
       }
-      cells[row * cols + col] = best;
     }
     for (let i = 0; i < W * H; i++) own[i] = cells[this.cellOf[i]];
     this.hexVersion = (this.hexVersion || 0) + 1;
@@ -407,32 +411,45 @@ class Game {
   // Build zone: where a player may place buildings. Territory mode uses hex territory;
   // other modes allow building anywhere near your own cities and finished buildings.
   zoneOf(pid) {
-    if (this.zoneDirty || !this.zones) this.computeZones();
+    if (this.zoneDirty || !this.zones) {
+      if (!this.zones) this.zones = this.players.map(() => new Uint8Array(this.W * this.H));
+      this.zoneStale = this.players.map(() => true);
+      this.zoneDirty = false;
+      this.zoneVersion = (this.zoneVersion || 0) + 1;
+    }
+    if (this.zoneStale[pid]) { this.zoneStale[pid] = false; this.computeZone(pid); }
     return this.zones[pid];
   }
-  computeZones() {
-    const W = this.W, H = this.H, N = W * H;
-    if (!this.zones) this.zones = this.players.map(() => new Uint8Array(N));
-    for (const z of this.zones) z.fill(0);
+  // Only the nation being asked about is worked out: doing all of them at once made the game stutter.
+  computeZone(pid) {
+    const z = this.zones[pid], cols = this.hexCols;
+    if (!z) return;
+    z.fill(0);
     if (this.mode === 'territory') {
-      for (let i = 0; i < N; i++) { const o = this.terrOwner[i]; if (o >= 0) this.zones[o][i] = 1; }
-    } else {
-      for (const b of this.buildings) {
-        if (b.dead || b.owner < 0 || b.def.mine || b.def.wall || (!b.isCity && !b.built)) continue;
-        const r = b.isCity ? 8 + b.level : 5, z = this.zones[b.owner];
-        const bx = b.x / TILE, by = b.y / TILE;
-        const rr = Math.ceil(r / (1.5 * HEX.size)) + 1, rc = Math.ceil(r / (Math.sqrt(3) * HEX.size)) + 1;
-        for (let row = Math.max(0, b.row - rr); row <= Math.min(this.hexRows - 1, b.row + rr); row++) {
-          for (let col = Math.max(0, b.col - rc); col <= Math.min(this.hexCols - 1, b.col + rc); col++) {
-            const [hx, hy] = HEX.center(col, row);
-            if (Math.hypot(hx - bx, hy - by) > r) continue;
-            for (const i of this.cellTiles[row * this.hexCols + col]) z[i] = 1;
-          }
+      for (let i = 0; i < z.length; i++) if (this.terrOwner[i] === pid) z[i] = 1;
+      return;
+    }
+    if (!this.cellXY) { // hexagon centers, worked out once
+      this.cellXY = new Float64Array(cols * this.hexRows * 2);
+      for (let c = 0; c < cols * this.hexRows; c++) { const [x, y] = HEX.center(c % cols, (c / cols) | 0); this.cellXY[c * 2] = x; this.cellXY[c * 2 + 1] = y; }
+    }
+    const xy = this.cellXY;
+    for (const b of this.buildings) {
+      if (b.owner !== pid || b.dead || b.def.mine || b.def.wall || (!b.isCity && !b.built)) continue;
+      const r = b.isCity ? 8 + b.level : 5;
+      const bx = b.x / TILE, by = b.y / TILE;
+      const rr = Math.ceil(r / (1.5 * HEX.size)) + 1, rc = Math.ceil(r / (Math.sqrt(3) * HEX.size)) + 1;
+      const c0 = Math.max(0, b.col - rc), c1 = Math.min(cols - 1, b.col + rc);
+      for (let row = Math.max(0, b.row - rr); row <= Math.min(this.hexRows - 1, b.row + rr); row++) {
+        for (let c = row * cols + c0; c <= row * cols + c1; c++) {
+          const ts = this.cellTiles[c];
+          if (!ts.length || z[ts[0]]) continue; // off the map, or already covered by another building
+          const dx = xy[c * 2] - bx, dy = xy[c * 2 + 1] - by;
+          if (dx * dx + dy * dy > r * r) continue;
+          for (const i of ts) z[i] = 1;
         }
       }
     }
-    this.zoneDirty = false;
-    this.zoneVersion = (this.zoneVersion || 0) + 1;
   }
   inZone(pid, i) { return pid >= 0 && this.zoneOf(pid)[i] === 1; }
 
@@ -930,7 +947,7 @@ class Game {
     const now = typeof performance !== 'undefined' ? () => performance.now() : () => Date.now();
     const t0 = now();
     let n = 0, i = 0;
-    while (i < q.length && (n < 6 || now() - t0 < 4)) {
+    while (i < q.length && (n < 2 || now() - t0 < 4)) {
       const u = q[i++];
       if (u.dead || !u.pathPending) continue;
       this.computePath(u);
