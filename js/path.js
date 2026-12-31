@@ -16,9 +16,13 @@ class Pathfinder {
     this.heap = new Util.Heap(8192);
   }
 
-  speedAt(i, cls) {
-    const t = TERRAIN[this.g.map.tiles[i]];
-    return cls === 'hover' ? t.hover : cls === 'naval' ? (t.naval || 0) : t.ground;
+  speedAt(i, cls) { return this.speeds(cls)[this.g.map.tiles[i]]; }
+  // speed on each terrain type for a movement class, looked up once instead of millions of times
+  speeds(cls) {
+    if (cls === this.spCls) return this.spTab;
+    this.tabs = this.tabs || {};
+    this.spCls = cls;
+    return this.spTab = this.tabs[cls] || (this.tabs[cls] = TERRAIN.map((t) => (cls === 'hover' ? t.hover : cls === 'naval' ? (t.naval || 0) : t.ground)));
   }
 
   // 0 = blocked, 1 = open, 2 = hostile wall that can be breached (only when an owner is given)
@@ -84,7 +88,14 @@ class Pathfinder {
     if (sx === tx && sy === ty) return [[tx, ty]];
     const gen = ++this.gen;
     const gs = this.gs, from = this.from, seen = this.seen, closed = this.closed, heap = this.heap;
-    const foot = cls === 'foot';
+    const foot = cls === 'foot', tiles = g.map.tiles, blocked = g.blocked, sp = this.speeds(cls), N = g.H;
+    // same answer as pass(), but open ground (nearly every tile) is settled right here
+    const pass = (x, y) => {
+      if (x < 0 || y < 0 || x >= W || y >= N) return 0;
+      const i = y * W + x;
+      if (sp[tiles[i]] <= 0) return 0;
+      return blocked[i] ? this.pass(x, y, cls, owner) : 1;
+    };
     heap.clear();
     const start = sy * W + sx, goal = ty * W + tx;
     const H = (x, y) => {
@@ -104,16 +115,16 @@ class Pathfinder {
       for (let d = 0; d < 8; d++) {
         const dx = DIRS[d][0], dy = DIRS[d][1];
         const nx = cx + dx, ny = cy + dy;
-        const p = this.pass(nx, ny, cls, owner);
+        if (nx < 0 || ny < 0 || nx >= W || ny >= g.H || closed[ny * W + nx] === gen) continue; // cheapest test first
+        const p = pass(nx, ny);
         if (!p) continue;
-        if (dx !== 0 && dy !== 0 && (this.pass(cx + dx, cy, cls, owner) !== 1 || this.pass(cx, cy + dy, cls, owner) !== 1)) continue;
+        if (dx !== 0 && dy !== 0 && (pass(cx + dx, cy) !== 1 || pass(cx, cy + dy) !== 1)) continue;
         const ni = ny * W + nx;
         if (foot) {
           if (!this.stepOK(cur, ni, cls, owner)) continue;
           if (dx !== 0 && dy !== 0 && (!this.stepOK(cur, cy * W + cx + dx, cls, owner) || !this.stepOK(cur, (cy + dy) * W + cx, cls, owner))) continue;
         }
-        if (closed[ni] === gen) continue;
-        const step = (dx !== 0 && dy !== 0 ? 1.4142 : 1) / this.speedAt(ni, cls) + (p === 2 ? 14 : 0);
+        const step = (dx !== 0 && dy !== 0 ? 1.4142 : 1) / sp[tiles[ni]] + (p === 2 ? 14 : 0);
         const ng = gs[cur] + step;
         if (seen[ni] !== gen || ng < gs[ni]) {
           seen[ni] = gen; gs[ni] = ng; from[ni] = cur;
@@ -146,7 +157,8 @@ class Pathfinder {
       const k = i / steps;
       const cx = x0 + 0.5 + dx * k, cy = y0 + 0.5 + dy * k;
       let lc = 0;
-      for (const o of [0, 1, -1]) {
+      for (let n = 0; n < 3; n++) {
+        const o = n === 2 ? -1 : n;
         const tx = Math.floor(cx + px * o), ty = Math.floor(cy + py * o);
         if (this.pass(tx, ty, cls, owner) !== 1) return false;
         if (o === 0 && this.speedAt(ty * W + tx, cls) < sp0 - 0.25) return false;

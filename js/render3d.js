@@ -16,6 +16,16 @@ vec2 hexCenter(vec2 c) { float q = c.x - (c.y - mod(c.y, 2.0)) / 2.0; return vec
 vec4 hexOwner(vec2 c) { return texture2D(uHexTex, (c + 0.5) / uHexDims); }
 `;
 
+// Shadow lookups are the most expensive thing on screen: 16 texture reads for every pixel. Two exact shortcuts:
+// surfaces facing away from the sun get no sunlight anyway, and SHADOW_MIN holds the nearest caster around each
+// block of the shadow map, so one read proves that a pixel is fully lit. Only pixels near a shadow do all 16.
+const SHADOW_BLOCK = 8; // shadow-map texels per SHADOW_MIN texel
+const fastShadows = (frag) => frag
+  .replace('#include <shadowmap_pars_fragment>', 'uniform sampler2D uShadowMin;\n' + THREE.ShaderChunk.shadowmap_pars_fragment
+    .replace('if ( frustumTest ) {', 'if ( frustumTest && unpackRGBAToDepth( texture2D( uShadowMin, shadowCoord.xy ) ) < shadowCoord.z ) {'))
+  .replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin
+    .replace('( directLight.visible && receiveShadow ) ? getShadow( directionalShadowMap', '( directLight.visible && receiveShadow && dot( geometry.normal, directLight.direction ) > 0.0 ) ? getShadow( directionalShadowMap'));
+
 const TERRAIN_H = [-0.9, -0.35, 0.02, 0.08, 0.1, 0.45, 1.7, 0.05, 0.06];
 
 const WALL_TOP = 0.66; // height of a wall segment (wall towers sit on top)
@@ -40,9 +50,10 @@ class Renderer {
       uFogTex: { value: null }, uFogOn: { value: 0 }, uMapSize: { value: new THREE.Vector2(1, 1) },
       uTerrTex: { value: null }, uTime: { value: 0 },
       uHexTex: { value: null }, uHexDims: { value: new THREE.Vector2(1, 1) }, uHexSize: { value: 2.2 }, uTerrOn: { value: 0 },
-      uZoneTex: { value: null }, uZoneOn: { value: 0 },
+      uZoneTex: { value: null }, uZoneOn: { value: 0 }, uShadowMin: { value: null },
     };
     this.makeLights();
+    this.makeShadowMin();
     this.makeMaterials();
     this.makeFx();
     this.ray = new THREE.Raycaster();
@@ -68,6 +79,47 @@ class Renderer {
     this.sun = sun;
   }
 
+  // After each shadow-map update, shrink it to the nearest depth around every block (see fastShadows).
+  makeShadowMin() {
+    const size = this.sun.shadow.mapSize.x, n = size / SHADOW_BLOCK;
+    const rt = new THREE.WebGLRenderTarget(n, n, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false, stencilBuffer: false });
+    this.U.uShadowMin.value = rt.texture;
+    const mat = new THREE.ShaderMaterial({
+      uniforms: { uMap: { value: null } },
+      vertexShader: 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }',
+      // the soft filter reads up to 2 texels away, so each block also looks 2 texels past its own edges
+      fragmentShader: `#include <packing>
+        uniform sampler2D uMap;
+        void main() {
+          vec2 o = floor(gl_FragCoord.xy) * ${SHADOW_BLOCK}.0;
+          float best = 2.0; vec4 res = vec4(1.0);
+          for (int y = -2; y < ${SHADOW_BLOCK + 2}; y++) for (int x = -2; x < ${SHADOW_BLOCK + 2}; x++) {
+            vec4 c = texture2D(uMap, (o + vec2(float(x), float(y)) + 0.5) / ${size}.0);
+            float d = unpackRGBAToDepth(c);
+            if (d < best) { best = d; res = c; }
+          }
+          gl_FragColor = res;
+        }`,
+      depthTest: false, // depthWrite stays on: three.js clears the screen next, and that needs depth writes enabled
+    });
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
+    const tri = new THREE.Mesh(geo, mat), sm = this.gl.shadowMap, draw = sm.render;
+    // draw it once the normal way: renderBufferDirect below doesn't send the triangle to the graphics card itself
+    tri.frustumCulled = false;
+    const once = new THREE.Scene(); once.add(tri);
+    this.gl.setRenderTarget(rt); this.gl.render(once, new THREE.Camera()); this.gl.setRenderTarget(null);
+    sm.render = (lights, scene, camera) => {
+      draw.call(sm, lights, scene, camera);
+      if (!lights.length || !this.sun.shadow.map) return;
+      mat.uniforms.uMap.value = this.sun.shadow.map.texture;
+      const prev = this.gl.getRenderTarget();
+      this.gl.setRenderTarget(rt);
+      this.gl.renderBufferDirect(camera, null, geo, mat, tri, null);
+      this.gl.setRenderTarget(prev);
+    };
+  }
+
   patch(mat, terrain) {
     const U = this.U;
     mat.onBeforeCompile = (sh) => {
@@ -79,12 +131,12 @@ class Renderer {
         #endif
         vGW = (modelMatrix * gw).xyz;`);
       sh.fragmentShader = 'varying vec3 vGW;\nuniform sampler2D uFogTex;\nuniform sampler2D uTerrTex;\nuniform float uFogOn;\nuniform vec2 uMapSize;\n' + (terrain ? HEX_GLSL : '') +
-        sh.fragmentShader.replace('#include <dithering_fragment>', `#include <dithering_fragment>
+        fastShadows(sh.fragmentShader).replace('#include <dithering_fragment>', `#include <dithering_fragment>
         vec2 guv = vGW.xz / uMapSize;
         ${terrain ? `vec2 hp = vGW.xz; vec2 hc = hexCell(hp);
         vec2 hd = hp - hexCenter(hc); float hl = max(length(hd), 0.001);
-        vec2 hcO = hexCell(hp + hd / hl * 0.07);
-        bool outline = hcO.x != hc.x || hcO.y != hc.y;
+        bool outline = false;
+        if (hl > uHexSize * 0.866 - 0.08) { vec2 hcO = hexCell(hp + hd / hl * 0.07); outline = hcO.x != hc.x || hcO.y != hc.y; } // only near an edge
         if (uTerrOn > 0.5) {
           vec4 ho = hexOwner(hc);
           vec2 hc2 = hexCell(hp + hd / hl * 0.2); vec4 ho2 = hexOwner(hc2);
@@ -109,8 +161,8 @@ class Renderer {
     this.matTerrain = this.patch(new THREE.MeshLambertMaterial({ vertexColors: true }), true);
     this.matWater = this.patch(new THREE.MeshPhongMaterial({ color: '#2f78b0', transparent: true, opacity: 0.72, shininess: 90, specular: '#9fd0ff' }));
     this.matBorder = this.patch(new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.95, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
-    this.matSel = new THREE.MeshBasicMaterial({ color: '#5dff8a', transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide });
-    this.matSelEnemy = new THREE.MeshBasicMaterial({ color: '#ff5d5d', transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide });
+    this.matSel = new THREE.MeshBasicMaterial({ color: '#5dff8a', transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
+    this.matSelEnemy = new THREE.MeshBasicMaterial({ color: '#ff5d5d', transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
     this.ringGeo = new THREE.RingGeometry(0.86, 1, 6, 1, Math.PI / 6); this.ringGeo.rotateX(-Math.PI / 2); // hexagonal rings match the hex map
     this.discGeo = new THREE.CircleGeometry(1, 24); this.discGeo.rotateX(-Math.PI / 2);
   }
@@ -144,15 +196,15 @@ class Renderer {
     this.tracerLines = new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
     this.tracerLines.frustumCulled = false;
     this.scene.add(this.tracerLines);
-    // pools
+    // pools (forceSinglePass above: three.js otherwise re-prepares double-sided see-through materials twice per object per frame)
     this.selPool = []; this.markPool = []; this.scorchPool = [];
     this.beamGeo = new THREE.CylinderGeometry(1, 1, 60, 16, 1, true); this.beamGeo.translate(0, 30, 0);
   }
 
   // ================================================================ sizing & camera
   resize() {
-    // small phone screens look sharp at a lower resolution, and fill rate is what limits them
-    const dpr = Math.min(this.mobile && Math.min(window.innerWidth, window.innerHeight) < 600 ? 1.25 : 1.5, window.devicePixelRatio || 1);
+    // always the screen's own resolution: anything lower looks pixelated
+    const dpr = window.devicePixelRatio || 1;
     this.dpr = dpr;
     this.vw = window.innerWidth; this.vh = window.innerHeight;
     this.gl.setPixelRatio(dpr);
@@ -241,7 +293,7 @@ class Renderer {
   disposeWorld() {
     if (!this.world) return;
     this.scene.remove(this.world);
-    this.world.traverse((o) => { if (o.geometry && !o.userData.shared) o.geometry.dispose(); });
+    this.world.traverse((o) => { if (o.geometry && !o.userData.shared) o.geometry.dispose(); if (o.isInstancedMesh) o.dispose(); });
     this.world = null;
   }
 
@@ -295,7 +347,7 @@ class Renderer {
     mc.putImageData(img, 0, 0);
     this.terrCanvas = document.createElement('canvas'); this.terrCanvas.width = W; this.terrCanvas.height = H;
     this.fogCanvas = document.createElement('canvas'); this.fogCanvas.width = W; this.fogCanvas.height = H;
-    this.miniT = 0;
+    this.miniT = 0; this.stepT = undefined;
     this.updateCamera();
   }
 
@@ -326,7 +378,9 @@ class Renderer {
 
   buildTerrain() {
     const g = this.game, cols = g.hexCols, rows = g.hexRows, S = HEX.size;
-    const pos = [], nor = [], col = [];
+    // split into square chunks, so only the ones in view are drawn
+    const CH = 12, chunks = new Map();
+    let pos, nor, col;
     const tcol = TERRAIN.map((t) => new THREE.Color(t.color));
     tcol[T.FOREST] = new THREE.Color('#3e6a32');
     tcol[T.MOUNTAIN] = new THREE.Color('#6f6860');
@@ -339,6 +393,10 @@ class Renderer {
       const t = this.hexT[idx];
       if (t < 0) continue;
       const hc = idx % cols, hr = (idx / cols) | 0;
+      const ck = ((hr / CH) | 0) * 1000 + ((hc / CH) | 0);
+      let ch = chunks.get(ck);
+      if (!ch) chunks.set(ck, ch = { pos: [], nor: [], col: [] });
+      pos = ch.pos; nor = ch.nor; col = ch.col;
       const [cx, cz] = HEX.center(hc, hr);
       const h = this.hexH[idx];
       const v = 0.93 + Util.hash2(hc, hr, 9) * 0.14;
@@ -348,23 +406,31 @@ class Renderer {
         const [ax, az] = corners[k], [bx, bz] = corners[(k + 1) % 6];
         // top
         push(cx, h, cz, 0, 1, 0, c0); push(cx + bx, h, cz + bz, 0, 1, 0, c0); push(cx + ax, h, cz + az, 0, 1, 0, c0);
-        // side (only where the neighbour is lower — always emit, it's cheap)
+        // side: only the part that shows above the neighbour (plus a sliver, so no gap can open between them)
         const mx = (ax + bx) / 2, mz = (az + bz) / 2, ml = Math.hypot(mx, mz), nx = mx / ml, nz = mz / ml;
-        const bot = -1.1;
+        const [nc, nr] = HEX.cell(cx + mx * 2, cz + mz * 2);
+        const ni = nc >= 0 && nr >= 0 && nc < cols && nr < rows ? nr * cols + nc : -1;
+        const nh = ni >= 0 && this.hexT[ni] >= 0 ? this.hexH[ni] : -1.1;
+        if (nh > h) continue;
+        const bot = Math.max(-1.1, nh - 0.03);
         push(cx + ax, h, cz + az, nx, 0, nz, cs); push(cx + bx, h, cz + bz, nx, 0, nz, cs); push(cx + bx, bot, cz + bz, nx, 0, nz, cs);
         push(cx + ax, h, cz + az, nx, 0, nz, cs); push(cx + bx, bot, cz + bz, nx, 0, nz, cs); push(cx + ax, bot, cz + az, nx, 0, nz, cs);
       }
     }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
-    geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(nor), 3));
-    geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(col), 3));
-    geo.computeBoundingSphere();
-    const mesh = new THREE.Mesh(geo, this.matTerrain);
-    mesh.receiveShadow = true;
-    this.world.add(mesh);
+    for (const ch of chunks.values()) {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(ch.pos), 3));
+      geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(ch.nor), 3));
+      geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(ch.col), 3));
+      geo.computeBoundingSphere();
+      const mesh = new THREE.Mesh(geo, this.matTerrain);
+      mesh.receiveShadow = true;
+      mesh.renderOrder = 0.5; // after units, buildings and trees, so ground hidden behind them is never shaded
+      this.world.add(mesh);
+    }
     const skirt = new THREE.Mesh(new THREE.PlaneGeometry(g.W + 400, g.H + 400), new THREE.MeshBasicMaterial({ color: '#081624' }));
     skirt.rotation.x = -Math.PI / 2; skirt.position.set(g.W / 2, -1.2, g.H / 2);
+    skirt.renderOrder = 0.6;
     this.world.add(skirt);
   }
 
@@ -398,32 +464,44 @@ class Renderer {
       }
     }
     const M4 = new THREE.Matrix4(), Q = new THREE.Quaternion(), P = new THREE.Vector3(), Sc = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0), C = new THREE.Color();
-    const inst = (geo, list, tint, flatScale) => {
-      if (!list.length) return null;
-      const im = new THREE.InstancedMesh(geo, this.matBody, list.length);
-      im.userData.tiles = new Int32Array(list.length);
-      im.userData.mats = [];
-      im.userData.hidden = new Uint8Array(list.length);
-      list.forEach(([x, z, sc, r, cell], i) => {
-        P.set(x, this.hexH[cell], z); Q.setFromAxisAngle(Y, r * 6.28);
-        if (flatScale) Sc.set(1, sc, 1); else Sc.set(sc, sc * (0.85 + r * 0.4), sc);
-        M4.compose(P, Q, Sc); im.setMatrixAt(i, M4);
-        im.userData.mats.push(M4.clone());
-        im.userData.tiles[i] = g.cellTiles[cell][0];
-        C.setScalar(tint[0] + r * tint[1]); im.setColorAt(i, C);
-      });
-      im.castShadow = true; im.receiveShadow = true;
-      this.world.add(im);
-      return im;
+    // one batch per map chunk, so only trees and rocks in view (or casting shadows into it) are drawn
+    this.propMeshes = [];
+    const CH = 16, Bx = new THREE.Box3();
+    const inst = (geo, all, tint, flatScale) => {
+      const chunks = new Map();
+      for (const o of all) { const ck = ((o[1] / CH) | 0) * 1000 + ((o[0] / CH) | 0); if (!chunks.has(ck)) chunks.set(ck, []); chunks.get(ck).push(o); }
+      geo.computeBoundingBox();
+      for (const list of chunks.values()) {
+        const cg = new THREE.BufferGeometry(); // shares the model's buffers, but has the bounds of the whole chunk
+        for (const k in geo.attributes) cg.setAttribute(k, geo.attributes[k]);
+        const bounds = new THREE.Box3();
+        const im = new THREE.InstancedMesh(cg, this.matBody, list.length);
+        im.userData.tiles = new Int32Array(list.length);
+        im.userData.mats = [];
+        im.userData.hidden = new Uint8Array(list.length);
+        list.forEach(([x, z, sc, r, cell], i) => {
+          P.set(x, this.hexH[cell], z); Q.setFromAxisAngle(Y, r * 6.28);
+          if (flatScale) Sc.set(1, sc, 1); else Sc.set(sc, sc * (0.85 + r * 0.4), sc);
+          M4.compose(P, Q, Sc); im.setMatrixAt(i, M4);
+          bounds.union(Bx.copy(geo.boundingBox).applyMatrix4(M4));
+          im.userData.mats.push(M4.clone());
+          im.userData.tiles[i] = g.cellTiles[cell][0];
+          C.setScalar(tint[0] + r * tint[1]); im.setColorAt(i, C);
+        });
+        cg.boundingSphere = bounds.getBoundingSphere(new THREE.Sphere());
+        im.frustumCulled = true;
+        im.castShadow = true; im.receiveShadow = true;
+        this.world.add(im);
+        this.propMeshes.push(im);
+      }
     };
-    this.treeMesh = inst(Models.treeGeometry(), trees, [0.8, 0.35]);
-    this.rockMesh = inst(Models.rockGeometry(), rocks, [0.85, 0.25]);
+    inst(Models.treeGeometry(), trees, [0.8, 0.35]);
+    inst(Models.rockGeometry(), rocks, [0.85, 0.25]);
     // mountain peaks: six-sided cones filling the hex, with a snowy tip
     const pk = new Models.Builder();
     pk.cone(S * 0.95, 1.0, '#7d766d', 0, 0.5, 0, 6);
     pk.cone(S * 0.35, 0.36, '#eef2f5', 0, 0.84, 0, 6);
-    const pg = pk.build();
-    this.peakMesh = inst(pg, peaks, [0.85, 0.2], true);
+    inst(pk.build(), peaks, [0.85, 0.2], true);
     this.propSig = '';
   }
 
@@ -618,7 +696,8 @@ class Renderer {
       const born = this.popAt.get(u.id);
       if (born !== undefined) {
         const k = (t - born) / 0.35;
-        if (k >= 1 || k < 0) this.popAt.delete(u.id); else sx = sy = Util.backOut(k);
+        // (drawing runs up to one step behind the simulation, so a brand new unit can be slightly in the future)
+        if (k >= 1 || k < -0.2) this.popAt.delete(u.id); else sx = sy = Util.backOut(Math.max(0, k));
       }
       const hk = t - (u.lastHit ?? -9);
       if (hk >= 0 && hk < 0.14) { const q = 1 - hk / 0.14; sx *= 1 + 0.16 * q; sy *= 1 - 0.18 * q; }
@@ -678,8 +757,7 @@ class Renderer {
     if (sig !== this.propSig) {
       this.propSig = sig;
       const zero = this._zeroM || (this._zeroM = new THREE.Matrix4().makeScale(0, 0, 0));
-      for (const im of [this.treeMesh, this.rockMesh, this.peakMesh]) {
-        if (!im) continue;
+      for (const im of this.propMeshes) {
         const d = im.userData;
         let changed = false;
         for (let i = 0; i < d.tiles.length; i++) {
@@ -938,7 +1016,7 @@ class Renderer {
   addMark(x, z, color, r, life) {
     let m = this.markPool.find((p) => p.life <= 0);
     if (!m) {
-      const mat = new THREE.MeshBasicMaterial({ color, transparent: true, depthWrite: false, side: THREE.DoubleSide });
+      const mat = new THREE.MeshBasicMaterial({ color, transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
       m = { mesh: new THREE.Mesh(this.ringGeo, mat) };
       m.mesh.renderOrder = 3;
       this.scene.add(m.mesh); this.markPool.push(m);
@@ -1002,6 +1080,9 @@ class Renderer {
     return h0 + (h1 - h0) * k;
   }
 
+  // send only the first n entries of a buffer to the graphics card
+  upload(attr, n) { attr.updateRange.count = n * attr.itemSize; attr.needsUpdate = true; }
+
   writePoints(sys, list, extra) {
     const g = sys.pts.geometry, pos = g.attributes.position.array, col = g.attributes.color.array, size = g.attributes.size.array, al = g.attributes.alpha.array;
     let n = 0;
@@ -1017,7 +1098,7 @@ class Renderer {
     }
     if (extra) extra(push);
     g.setDrawRange(0, n);
-    for (const k of ['position', 'color', 'size', 'alpha']) g.attributes[k].needsUpdate = true;
+    if (n) for (const k of ['position', 'color', 'size', 'alpha']) this.upload(g.attributes[k], n);
   }
 
   drawFx(t) {
@@ -1049,14 +1130,14 @@ class Renderer {
       n++;
     }
     lg.setDrawRange(0, n * 2);
-    lg.attributes.position.needsUpdate = true; lg.attributes.color.needsUpdate = true;
+    if (n) { this.upload(lg.attributes.position, n * 2); this.upload(lg.attributes.color, n * 2); }
     // orbital warnings & beams
     this.beamMeshes = this.beamMeshes || [];
     let bi = 0;
     const beam = (x, z, r, color, op) => {
       let m = this.beamMeshes[bi];
       if (!m) {
-        m = new THREE.Mesh(this.beamGeo, new THREE.MeshBasicMaterial({ transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+        m = new THREE.Mesh(this.beamGeo, new THREE.MeshBasicMaterial({ transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true }));
         this.scene.add(m); this.beamMeshes.push(m);
       }
       m.visible = true; m.position.set(x, this.groundAt(x, z), z); m.scale.set(r, 1, r);
@@ -1093,7 +1174,7 @@ class Renderer {
       grp.add(foot); grp.userData.foot = foot;
       const def = BUILDINGS[pl.type];
       if (def.weapon) {
-        const rr = new THREE.Mesh(this.ringGeo, new THREE.MeshBasicMaterial({ color: '#ff6060', transparent: true, opacity: 0.4, depthWrite: false, side: THREE.DoubleSide }));
+        const rr = new THREE.Mesh(this.ringGeo, new THREE.MeshBasicMaterial({ color: '#ff6060', transparent: true, opacity: 0.4, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true }));
         rr.scale.setScalar(def.weapon.range); rr.position.y = 0.08; grp.add(rr);
       }
       this.scene.add(grp);
@@ -1123,10 +1204,46 @@ class Renderer {
   }
 
   // ================================================================ main render
-  render(dt, ui) {
+  // The simulation runs 30 steps a second, but screens draw 60 or more frames. remember() notes where everything
+  // is before a step, and render() draws it part-way between the last two steps, so movement glides.
+  remember() {
+    const g = this.game, t = this.stepT = g.time;
+    for (const u of g.units) { u.rT = t; u.rX = u.x; u.rY = u.y; u.rA = u.angle; u.rTA = u.tAngle; }
+    for (const p of g.projectiles) { p.rT = t; p.rX = p.x; p.rY = p.y; }
+    for (const b of g.buildings) if (b.def.weapon) { b.rT = t; b.rTA = b.turretAngle; }
+  }
+
+  // k = 0..1: how far between the previous simulation step and the current one to draw
+  render(dt, ui, k = 1) {
     const g = this.game;
     if (!g) return;
-    const t = g.time;
+    if (k >= 1 || this.stepT === undefined || this.stepT > g.time) { this.draw(dt, ui, g.time); return; }
+    const T = this.stepT, moved = [], back = 1 - k;
+    const pos = (o) => {
+      const dx = o.x - o.rX, dy = o.y - o.rY;
+      if (dx * dx + dy * dy < TILE * TILE * 4) { o.x -= dx * back; o.y -= dy * back; } // further than that is a jump, not movement
+    };
+    for (const u of g.units) {
+      if (u.rT !== T) continue;
+      moved.push(u, u.x, u.y, u.angle, u.tAngle);
+      pos(u);
+      u.angle -= Util.angleDiff(u.rA, u.angle) * back; u.tAngle -= Util.angleDiff(u.rTA, u.tAngle) * back;
+    }
+    const nu = moved.length;
+    for (const p of g.projectiles) if (p.rT === T) { moved.push(p, p.x, p.y); pos(p); }
+    const np = moved.length;
+    for (const b of g.buildings) if (b.rT === T) { moved.push(b, b.turretAngle); b.turretAngle -= Util.angleDiff(b.rTA, b.turretAngle) * back; }
+    try { this.draw(dt, ui, g.time - (g.time - T) * back); } finally {
+      // put the exact simulation values back: drawing must never change the game
+      let i = 0;
+      for (; i < nu; i += 5) { const u = moved[i]; u.x = moved[i + 1]; u.y = moved[i + 2]; u.angle = moved[i + 3]; u.tAngle = moved[i + 4]; }
+      for (; i < np; i += 3) { const p = moved[i]; p.x = moved[i + 1]; p.y = moved[i + 2]; }
+      for (; i < moved.length; i += 2) moved[i].turretAngle = moved[i + 1];
+    }
+  }
+
+  draw(dt, ui, t) {
+    const g = this.game;
     this.U.uTime.value = t;
     this.updateTerritory();
     this.updateZone(ui);
@@ -1412,9 +1529,12 @@ class Renderer {
   drawMiniCam(fresh) {
     const ctx = this.mctx;
     if (!this.miniSnapshot) return;
-    if (!fresh) ctx.putImageData(this.miniSnapshot, 0, 0);
     const sc = this.miniScale, ox = this.miniOx, oy = this.miniOy;
     const pts = [[0, 0], [this.vw, 0], [this.vw, this.vh], [0, this.vh]].map(([x, y]) => this.screenToWorld(x, Math.max(y, this.vh * 0.08)));
+    const key = pts.map((p) => p.x.toFixed(1) + ',' + p.y.toFixed(1)).join();
+    if (!fresh && key === this.miniCamKey) return; // the view hasn't moved: what's there is still right
+    this.miniCamKey = key;
+    if (!fresh) ctx.putImageData(this.miniSnapshot, 0, 0);
     ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1;
     ctx.beginPath();
     pts.forEach((p, i) => { const mx = ox + p.x / TILE * sc, my = oy + p.y / TILE * sc; if (i === 0) ctx.moveTo(mx, my); else ctx.lineTo(mx, my); });

@@ -81,7 +81,7 @@ const App = {
       const eff = this.demo ? (document.getElementById('setup').classList.contains('hidden') ? 1 : 0) : this.pauseCount > 0 ? 0 : this.speed * Juice.timeScale();
       this.acc += dt * eff;
       let steps = 0;
-      while (this.acc >= STEP && steps < 12) { g.update(STEP); this.acc -= STEP; steps++; }
+      while (this.acc >= STEP && steps < 12) { this.renderer.remember(); g.update(STEP); this.acc -= STEP; steps++; }
       if (steps >= 12) this.acc = 0;
       for (const e of g.events) {
         this.renderer.onEvent(e);
@@ -99,7 +99,7 @@ const App = {
       } else this.input.update(dt);
       // the setup screen covers the whole view: don't spend time rendering the demo battle behind it
       const hidden = this.demo && !document.getElementById('setup').classList.contains('hidden');
-      if (!hidden) this.renderer.render(eff ? dt * Math.min(eff, 1.5) : 0, this.input.uiState());
+      if (!hidden) this.renderer.render(eff ? dt * Math.min(eff, 1.5) : 0, this.input.uiState(), Math.min(1, this.acc / STEP));
       if (!this.demo) { UI.update(dt); Juice.update(this.pauseCount > 0 ? 0 : dt); }
     }
     requestAnimationFrame((t) => this.loop(t));
